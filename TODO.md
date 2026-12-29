@@ -155,3 +155,4 @@ It takes `:latest` each time it wakes (seen 2026-11-28, 2026-12-16 and 2026-12-2
 - [ ] Each measured page is kept up to three times: the page cache, the archive, and Suwayomi's own cache. Measuring needs only its size.
 - [ ] About 300,000 "a Suwayomi source refused" log lines in 2 days on the API.
 - [ ] The keeper's last finished turn (2026-12-27) failed 551 of its chapters and kept 9.
+- [ ] About 760 MangaFire (EN) copies are marked down, most since 2026-12-26 (`manga:v1:down`): the site answers Suwayomi's list, so check its pages and the WebView.
