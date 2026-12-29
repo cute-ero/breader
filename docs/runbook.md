@@ -112,6 +112,11 @@ A count that jumped by itself: `docs/incidents/2026-12-16.md`.
   An extension's fix comes with the daily update; Health › Manga sources update › Run now fetches it at once.
 - **Every site but MangaDex:** home's Suwayomi. `docker compose -f infra/compose.yml ps suwayomi suwayomi-relay`, `logs --tail 100 suwayomi`, then
   `restart suwayomi`. It may use 2 GB, and past that only it restarts.
+- **Suwayomi restarts over and over, its log saying `File is corrupted`:** its database broke, as when the power
+  cut out on 2026-12-29. Its own backups hold nothing Breader needs. Stop it, move `database.mv.db` aside in its
+  volume (`breader_suwayomi`), and start it: it makes a new one, and the worker puts every approved source back on
+  within minutes (`reader-extensions`). Series and chapters are named by their site's address, so nothing saved
+  changes.
 - **Sources vanished after a restart:** its store's address has moved, as on 2026-12-16. It's `EXTENSION_STORES` in every compose file,
   `infra/azure/suwayomi.sh` and `infra/azure/suwayomi/start.sh`.
 

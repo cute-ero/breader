@@ -33,6 +33,8 @@ asks. Main folders: `server/src/extensions/`, `frontend/src/features/manga/`, `f
   doesn't answer (`answers`, `tryNext`); a new one fetches the store's list at its first install, and an old list's
   404 fetches it again and tries once more (`install`, `listMayHelp`, `extensions/client.ts`).
 - Home's Suwayomi is held to 2 GB, its Java heap 1 GB.
+- Each Suwayomi keeps every page it fetches inside its container (`/tmp/Tachidesk/manga-cache`), with no setting to
+  cap it: 114 GB in a week by 2026-12-29. `infra/update.sh` deletes the pages there older than a day, once an hour.
 - Both have their WebView on (`KCEF_ENABLED`, a Chromium in the image): MangaFire's extension has needed it for every
   call since 2026-12-17. Azure's has it off, so MangaFire doesn't read there.
 - A site may give its chapters other addresses (MangaFire did all of its then). The old ones still read: as a series'

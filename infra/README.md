@@ -293,6 +293,11 @@ Suwayomi's Java heap is held to 1 GB and the whole container to 2 GB, swap inclu
 past that only it restarts. With 438 sources installed and the WebView on it peaked at 1.2 GB on
 the Mac (2026-12-22).
 
+Each Suwayomi keeps every page it fetches inside its container (`/tmp/Tachidesk/manga-cache`), in no
+volume and with no setting to cap it: it grew 10 to 26 GB a day on the ThinkPad, 114 GB by
+2026-12-29. The API keeps every page itself, so `update.sh` deletes the pages there older than a
+day, and the folders left empty for a day, once an hour (the stamp is `infra/.suwayomi-cleaned`).
+
 Its WebView (`KCEF_ENABLED`, a Chromium in the image) is on, here and on the test one: some sites make the
 keys their API asks for in their own page, MangaFire since 2026-12-17, and nothing there reads without
 it. It starts with Suwayomi and needs nothing set up. Chromium's own sandbox is off in that image, so the
@@ -343,9 +348,8 @@ the one finding. A new round of the model sends the earlier rounds' panels to `p
 as the API starts on it (`server/src/panels/kept.ts`, `archiveOlder`, round built in from
 `live.json`), so readers get only the new round's, found again as they're read: by the laptop for a
 reader with a seat, or two devices. The archive is never sent to readers; it's kept to compare
-rounds or train on. Pages from Suwayomi are kept by its chapter
-numbers, so a Suwayomi started afresh needs its rows cleared:
-`DELETE FROM page_panels WHERE chapter LIKE 'sw:%'`. A page takes a few hundred bytes. `page_panels`
+rounds or train on. Pages from Suwayomi are kept by their source and site address
+(`sw:<source>:<series>:<chapter>`), so a Suwayomi started afresh keeps them (every row by 2026-12-30). A page takes a few hundred bytes. `page_panels`
 is fed to the laptop's copy, so it's in its backups; the archive and the offers are in none, as panels are only found again.
 
 The laptop finds them for devices that can't (`frontend/src/features/reader/able.ts`: iPhones,

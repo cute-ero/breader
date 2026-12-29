@@ -234,3 +234,20 @@ if [ -n "$api" ]; then
     break
   done
 fi
+
+# Each Suwayomi keeps a copy of every page it fetches inside its container (manga-cache), with no
+# setting to cap it: 10 to 26 GB a day on the ThinkPad in December 2026. The API keeps every page
+# itself (manga/disk.ts), so once an hour the pages there older than a day go, and the folders
+# left empty for a day (never one made a moment ago for a page on its way). The stamp says when
+# that last ran. One that fails (a Suwayomi down) is left for the next hour.
+STAMP=.suwayomi-cleaned
+CACHE=/tmp/Tachidesk/manga-cache
+clean_pages() {
+  compose exec -T "$1" find "$CACHE" -mindepth 1 -mmin +1440 \( -type f -o -type d -empty \) -delete \
+    > /dev/null 2>&1 || true
+}
+if [ -n "$api" ] && [ -z "$(find "$STAMP" -mmin -60 2> /dev/null)" ]; then
+  clean_pages suwayomi
+  clean_pages suwayomi-trial
+  touch "$STAMP"
+fi

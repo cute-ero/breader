@@ -22,6 +22,9 @@ cat > "$WORK/bin/docker" <<'EOF'
 all="$*"
 case "$all" in
   info) exit 0 ;;
+  *"exec -T "*)
+    echo "${all#*exec -T }" >> "$STATE/cleaned"
+    if [ -f "$STATE/exec-fails" ]; then exit 1; fi ;;
   *"ps --quiet"*) cat "$STATE/api" 2> /dev/null || true ;;
   "inspect --format {{.Image}} "*) cat "$STATE/have" ;;
   "image inspect --format {{.Id}} "*) cat "$STATE/want" ;;
@@ -128,6 +131,17 @@ signed_only() {
 sign() { echo "breader-server@sha256:$1" >> "$STATE/signed"; }
 compose_says() { grep -qF "$1" "$WORK/case/thinkpad/infra/compose.yml"; }
 file_says() { test "$(cat "$1")" = "$2"; }
+STAMP_AT="$WORK/case/thinkpad/infra/.suwayomi-cleaned"
+CLEAN="find /tmp/Tachidesk/manga-cache -mindepth 1 -mmin +1440 ( -type f -o -type d -empty ) -delete"
+cleaned_times() {
+  touch "$STATE/cleaned"
+  test "$(grep -c "^$1 find " "$STATE/cleaned")" = "$2"
+}
+# The stamp, made this many minutes ago (GNU touch, or BSD's on a Mac).
+stamp_aged() {
+  at=$(($(date +%s) - $1 * 60))
+  touch -d "@$at" "$STAMP_AT" 2> /dev/null || touch -t "$(date -r "$at" +%Y%m%d%H%M.%S)" "$STAMP_AT"
+}
 
 for SH in ${SHELLS:-sh}; do
   echo "$SH:"
@@ -240,6 +254,33 @@ for SH in ${SHELLS:-sh}; do
   check "the old one ran, not a mix of the two" unlogged "the new update.sh ran"
   check "the next check runs the new one" run
   check "and says so" logged "the new update.sh ran"
+
+  setup
+  check "Suwayomi's pages: runs" run
+  check "the pages older than a day go" grep -qxF "suwayomi $CLEAN" "$STATE/cleaned"
+  check "the test Suwayomi's too" grep -qxF "suwayomi-trial $CLEAN" "$STATE/cleaned"
+  check "and the stamp says when" test -f "$STAMP_AT"
+  check "a check 5 minutes later: runs" run
+  check "it doesn't clean again" cleaned_times suwayomi 1
+  stamp_aged 59
+  check "59 minutes later: runs" run
+  check "still not again" cleaned_times suwayomi 1
+  stamp_aged 61
+  check "61 minutes later: runs" run
+  check "it cleans again" cleaned_times suwayomi 2
+  check "the test one again too" cleaned_times suwayomi-trial 2
+
+  setup
+  rm "$STATE/api"
+  check "the stack stopped, Suwayomi's pages: runs" run
+  check "it doesn't clean" cleaned_times suwayomi 0
+
+  setup
+  touch "$STATE/exec-fails"
+  echo tunnel > "$STATE/down"
+  check "a Suwayomi that can't be asked: runs" run
+  check "the rest still runs" grep -qx "up again" "$STATE/calls"
+  check "the next hour is the next try" test -f "$STAMP_AT"
 
   signed_only
   sign "img-$SECOND"

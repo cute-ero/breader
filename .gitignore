@@ -8,6 +8,7 @@ dist/
 .DS_Store
 infra/data/
 infra/update.log
+infra/.suwayomi-cleaned
 *.tsbuildinfo
 .claude/settings.local.json
 frontend/public/tts/

@@ -12,7 +12,9 @@ won't load: [servers.md](servers.md).
   series deeper in Browse's lists, never starting over (its place in `MANGA_ARCHIVE_DIR/walk`; the archive up to 100
   GB there, `mangaArchiveMb`).
 - The walk's day: 1,500 Popular, 1,500 Top rated, 1,000 Updated, 1,000 Trending, then 18+ the same. Each as its sheet
-  asks (`sheet`, `prefetch.ts`), AniList's page too; no pictures until read.
+  asks (`sheet`, `prefetch.ts`), AniList's page too; no pictures until read, but the 2 pages from one chapter's
+  middle that measure each copy (`measureCopies`, `copies.ts`): about 13 a series, 20 to 40 GB a day while the
+  walk filled in the series saved before (`fill`, December 2026).
 - After the 04:00 prefetch the update pass (`manga-update`) fetches again what the sites updated.
 - A Memo answer gone from the store but in the archive is given at once and fetched again behind (`lib/cache.ts`).
 - Every series the walk saved that a site has goes on its shelf (`manga/shelf.ts`, `walk/shelf.jsonl`).

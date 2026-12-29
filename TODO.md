@@ -148,3 +148,10 @@ It takes `:latest` each time it wakes (seen 2026-11-28, 2026-12-16 and 2026-12-2
 - [ ] A long manhwa strip (12000 px tall) takes the panel finder about 1.9 s in its worker. Scrolling stays smooth, but its panels come late.
 - [ ] Browse takes about 1 s to first show on a slow phone. Since 2026-11-07 it asks where a page of series is read in one call, not 30; not measured on a phone yet.
 - [ ] Pool size for production: measure the ThinkPad's trip time to Supabase Mumbai first (Supabase free runs 15 queries at once).
+
+## After the power cut (2026-12-29)
+- [ ] The ThinkPad's charger sent about 2,750 plug and unplug events from 20:35 till the power cut at 21:44: check the cable, the brick and the port.
+- [ ] Why the walk's page fetching jumped from about 1 GB a day to 20 to 40 GB a day on 2026-12-26 (`fill`, `walk.ts`).
+- [ ] Each measured page is kept up to three times: the page cache, the archive, and Suwayomi's own cache. Measuring needs only its size.
+- [ ] About 300,000 "a Suwayomi source refused" log lines in 2 days on the API.
+- [ ] The keeper's last finished turn (2026-12-27) failed 551 of its chapters and kept 9.
