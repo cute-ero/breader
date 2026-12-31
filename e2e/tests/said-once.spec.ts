@@ -78,6 +78,12 @@ const lock = (page: Page, locked: boolean) => page.evaluate((hidden) => {
 /** The page is about to be killed for want of memory: it gets no word of it. */
 const killed = (page: Page) => page.evaluate(() => { window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), true); });
 
+/** When the page that's open came, and the one before it was gone. */
+const loadedAt = (page: Page) => page.evaluate(() => {
+  const [came] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+  return performance.timeOrigin + came.responseEnd;
+});
+
 /** The book opens at this word, and goes nowhere else after. */
 async function staysAt(page: Page, word: string | null) {
   await expect.poll(() => firstWord(page)).toBe(word);
@@ -205,34 +211,35 @@ test.describe('the server’s voice', () => {
     once(await voice.said(page));
   });
 
-  test('goes on from its sentence when the phone, locked, loads the page again pages later', async ({ page, context }) => {
-    await asPhone(context);
-    const voice = await pretendVoice(context);
-    await openImmersive(page);
-    await begin(page);
-    await expect.poll(async () => lines(await voice.said(page)).length, { timeout: 30_000 }).toBeGreaterThan(2);
-    const top = await firstWord(page);
-    await lock(page, true);
-    // Pages on, by the voice alone: the page stays where it was.
-    await expect.poll(async () => lines(await voice.said(page)).length, { timeout: 60_000 }).toBeGreaterThan(24);
-    expect(await firstWord(page)).toBe(top);
-    await killed(page);
-    const [last] = lines(await voice.said(page)).slice(-1);
-    const reloaded = Date.now();
-    await page.reload();
-    await expect.poll(() => firstWord(page)).not.toBeNull();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    // Read before the page went, not now: a place read since on another device still wins. It's saved in a moment.
-    await page.waitForTimeout(1000);
-    expect(await lastRead(page)).toBeLessThan(reloaded);
-    await page.getByRole('group', { name: 'Where to begin' }).getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect.poll(async () => lines(await voice.said(page)).length).toBeGreaterThan(0);
-    const [first] = lines(await voice.said(page));
-    // Its place is noted each second, in which three as short as these are said; and one or two between the look and the reload.
-    const missed = LINES.indexOf(first) - LINES.indexOf(last);
-    expect(missed).toBeGreaterThanOrEqual(-3);
-    expect(missed).toBeLessThanOrEqual(2);
-  });
+  for (const layout of ['pages', 'scroll'] as const) {
+    test(`goes on from its sentence when the phone, locked, loads the page again pages later, in ${layout}`, async ({ page, context }) => {
+      await asPhone(context);
+      const voice = await pretendVoice(context);
+      await openImmersive(page, layout);
+      await begin(page);
+      await expect.poll(async () => lines(await voice.said(page)).length, { timeout: 30_000 }).toBeGreaterThan(2);
+      const top = await firstWord(page);
+      await lock(page, true);
+      // Pages on, by the voice alone: the page stays where it was.
+      await expect.poll(async () => lines(await voice.said(page)).length, { timeout: 60_000 }).toBeGreaterThan(24);
+      expect(await firstWord(page)).toBe(top);
+      await killed(page);
+      const [last] = lines(await voice.said(page)).slice(-1);
+      await page.reload();
+      await expect.poll(() => firstWord(page)).not.toBeNull();
+      await page.getByRole('button', { name: 'Continue', exact: true }).click();
+      // Read before the page went, not now: a place read since on another device still wins. It's saved in a moment.
+      await page.waitForTimeout(1000);
+      expect(await lastRead(page)).toBeLessThan(await loadedAt(page));
+      await page.getByRole('group', { name: 'Where to begin' }).getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect.poll(async () => lines(await voice.said(page)).length).toBeGreaterThan(0);
+      const [first] = lines(await voice.said(page));
+      // Its place is noted each second, in which three as short as these are said; and one or two between the look and the reload.
+      const missed = LINES.indexOf(first) - LINES.indexOf(last);
+      expect(missed).toBeGreaterThanOrEqual(-3);
+      expect(missed).toBeLessThanOrEqual(2);
+    });
+  }
 
   test('opens at the page turned to since, once the phone was unlocked', async ({ page, context }) => {
     await asPhone(context);

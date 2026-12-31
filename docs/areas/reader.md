@@ -20,6 +20,8 @@ here runs: [testing.md](testing.md).
   (`ai/tools/cli/open.ts`).
 - A file the parsers import from outside `books/` also goes in `server/Dockerfile` and `.dockerignore`.
 - Right-to-left books only scroll (`onlyScrolling`).
+- Scrolled, a book is put with its place clear of the controls, and the scroll that comes of that isn't the reader moving
+  (`wrote`, `FlowView.tsx`): opening it neither slides it back nor counts as reading it now.
 - A PDF with words opens as text, a scan or slides as printed; Aa's Show as switches (`pdfShownAs`, `settings.ts`).
   How its words are found, kept and lit on the page: [pdf-reading.md](../pdf-reading.md).
 - Margins (Aa): each choice is a widest text and a least edge each side (`MEASURES`, `textWidth`, `settings.ts`): 12, 24

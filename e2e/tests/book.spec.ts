@@ -233,6 +233,67 @@ test('a book opens at the same words after a reload, and after the letters grow'
   await expect.poll(() => onScreen(page, place)).toBe(true);
 });
 
+/** What the reader sees of a scrolled book, by how far down it is. */
+const down = (page: Page) => page.locator('.fv-view').evaluate((view) => view.scrollTop);
+
+/** Scrolls the book so the paragraph starting with `word` is `by` pixels past the top of the view, and lets its place be saved. */
+async function scrollPast(page: Page, word: string, by: number) {
+  await page.locator('.fv-flow p', { hasText: word }).evaluate((p, past) => {
+    const view = p.closest('.fv-view')!;
+    view.scrollTop += p.getBoundingClientRect().top - view.getBoundingClientRect().top + past;
+  }, by);
+  await page.waitForTimeout(1000);
+}
+
+test('a scrolled book stays where it was however often it’s opened, and isn’t read anew by that', async ({ page }) => {
+  await addBook(page);
+  await openBook(page);
+  await page.evaluate(() => localStorage.setItem('breader.reader.v1', JSON.stringify({ v: 6, style: 'modern' })));
+  await page.reload();
+  await settled(page);
+  await scrollPast(page, 'c1p5s1', 60);
+  const readAt = await lastRead(page);
+
+  // The words at the top move down clear of the controls, once.
+  await page.reload();
+  await settled(page);
+  await page.waitForTimeout(1000);
+  const opened = await down(page);
+  expect(await lastRead(page)).toBe(readAt);
+
+  for (let i = 0; i < 2; i += 1) {
+    await page.reload();
+    await settled(page);
+    await page.waitForTimeout(1000);
+    expect(Math.abs((await down(page)) - opened)).toBeLessThan(2);
+  }
+  expect(await lastRead(page)).toBe(readAt);
+
+  // Scrolled on by the reader, it's read there now.
+  await scrollPast(page, 'c1p7s1', 0);
+  const readOn = await lastRead(page);
+  expect(readOn).toBeGreaterThan(readAt);
+  // And back to the very place it opened at.
+  await page.locator('.fv-view').evaluate((view, top) => { view.scrollTop = top; }, opened);
+  await page.waitForTimeout(1000);
+  expect(await lastRead(page)).toBeGreaterThan(readOn);
+});
+
+test('a scrolled book left with a paragraph’s last line cut at the top opens after that paragraph, not at its start', async ({ page }) => {
+  await addBook(page);
+  await openBook(page);
+  await page.evaluate(() => localStorage.setItem('breader.reader.v1', JSON.stringify({ v: 6, style: 'modern' })));
+  await page.reload();
+  await settled(page);
+  const tall = await page.locator('.fv-flow p', { hasText: 'c1p5s1' }).evaluate((p) => p.getBoundingClientRect().height);
+  await scrollPast(page, 'c1p5s1', tall - 12);
+  const left = await down(page);
+  await page.reload();
+  await settled(page);
+  await page.waitForTimeout(1000);
+  expect(left - (await down(page))).toBeLessThan(100);
+});
+
 test('a book opens at the same words when its font comes after it, and isn’t read anew by that', async ({ page }) => {
   await addBook(page);
   await openBook(page);

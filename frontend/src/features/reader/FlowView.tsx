@@ -138,6 +138,8 @@ export const FlowView = forwardRef<ViewHandle, Props>(function FlowView({ book, 
   const loc = useRef({ block: 0, offset: 0 });
   /** Scrolled: how far down the view the reader's place is, to put it back there after a change of size or font. */
   const locY = useRef<number | null>(null);
+  /** Scrolled: where the page was put, not by the reader. The scroll that comes of it isn't them moving. */
+  const wrote = useRef<number | null>(null);
   const pageRef = useRef(0);
   /** The page a turn is on its way to: a browser may take a moment to move there, and the next turn counts from it. */
   const heading = useRef<number | null>(null);
@@ -275,7 +277,10 @@ export const FlowView = forwardRef<ViewHandle, Props>(function FlowView({ book, 
       if (r.bottom <= top) continue;
       if (r.top >= top - 1) return { block: i, offset: 0, y: r.top - box };
       const offset = firstCharWhere(bl[i], (c) => c.top >= top - 1);
-      return { block: i, offset, y: (charRect(bl[i], offset)?.top ?? top) - box };
+      const at = charRect(bl[i], offset)?.top ?? top;
+      // Only the end of its last line is on screen, cut at the top: the place is what comes after it.
+      if (at < top - 1 && i < bl.length - 1) continue;
+      return { block: i, offset, y: at - box };
     }
     return { block: bl.length - 1, offset: 0 };
   };
@@ -369,6 +374,7 @@ export const FlowView = forwardRef<ViewHandle, Props>(function FlowView({ book, 
         const r = bl[block] ? charRect(bl[block], offset) : null;
         if (r) v.scrollTop += r.top - v.getBoundingClientRect().top - (t.kind === 'pos' ? t.y ?? 88 : 88);
       }
+      wrote.current = v.scrollTop;
       pagesRef.current = 1;
       setPages(1);
       pageRef.current = 0;
@@ -679,6 +685,9 @@ export const FlowView = forwardRef<ViewHandle, Props>(function FlowView({ book, 
 
   const scrollFrame = useRef(0);
   const onScroll = () => {
+    // The page put at its place was told where it is as it was put there.
+    if (wrote.current !== null && Math.abs(viewRef.current!.scrollTop - wrote.current) < 1) return;
+    wrote.current = null;
     cancelAnimationFrame(scrollFrame.current);
     scrollFrame.current = requestAnimationFrame(() => {
       loc.current = locateNow();
