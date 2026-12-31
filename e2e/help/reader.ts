@@ -106,3 +106,17 @@ export async function settled(page: Page): Promise<string> {
   }, { intervals: [150] }).toBe(true);
   return last!;
 }
+
+/** When this browser's one book was last read, as kept here: the later of two devices' places wins by it. */
+export const lastRead = (page: Page) => page.evaluate(() => new Promise<number>((resolve) => {
+  const opening = indexedDB.open('breader');
+  opening.onsuccess = () => {
+    const db = opening.result;
+    const asked = db.transaction('kv').objectStore('kv').get('reads');
+    asked.onsuccess = () => {
+      const [read] = Object.values(asked.result as Record<string, { lastOpened: number }>);
+      db.close();
+      resolve(read.lastOpened);
+    };
+  };
+}));

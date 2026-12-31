@@ -17,6 +17,8 @@ const SOURCES = {
 /** The site's answers made here; gives the query of each search asked. */
 async function pretend(context: BrowserContext): Promise<URLSearchParams[]> {
   const searches: URLSearchParams[] = [];
+  // A pick kept makes the device one that had Breader before, which What's new would open over.
+  await context.addInitScript(() => localStorage.setItem('breader.news.v1', JSON.stringify({ seen: '9999' })));
   await pretendManga(context, makeSeries('Far Series', 1, 1));
   await context.route((url) => url.origin === API && url.pathname === '/v1/extensions', (r) => r.fulfill({ headers: HEADERS, json: SOURCES }));
   await context.route((url) => url.origin === API && url.pathname === '/v1/manga/search', (r) => {

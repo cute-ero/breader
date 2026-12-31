@@ -44,7 +44,7 @@ import { pageAt } from '../../books/pdf/places';
 import { flash, readBook, type Found } from './search';
 import { useSleepWatch } from './sleep';
 import { stillThere } from './sections';
-import { keepStop, stopIn, type Stop } from './stops';
+import { keepStop, readPast, stopIn, type Stop } from './stops';
 import { useReadingClock } from './useReadingClock';
 import { tintInkOf, tintOf } from '../../data/colors';
 import './reader.css';
@@ -324,13 +324,14 @@ export function Reader({ record, title, color, book, initial, latest, closing = 
   /*
    * Where the light or the voice stopped last time in this book, on this device (stops.ts): the
    * first Begin after opening it carries on from there, when it's on the page the book opened at.
-   * Noted every second while either goes, and kept when they stop or the book closes.
+   * Noted every second while either goes, and kept at each new sentence, when they stop, or when the
+   * book closes: a phone short of memory may load the page again with no word of it.
    */
   const [stoppedBefore] = useState(() => {
     const stop = stopIn(record.id);
     return stop && stillThere(book, stop.s) ? stop : null;
   });
-  const stopped = useRef(stoppedBefore);
+  const stopped = useRef<Stop | null>(stoppedBefore);
   /** The book was read before: Begin offers Continue, not the top. */
   const resumable = begun || !!stoppedBefore || (initial?.progress ?? record.progress) > 0;
   const spot = useRef<Stop | null>(null);
@@ -339,7 +340,10 @@ export function Reader({ record, title, color, book, initial, latest, closing = 
     const note = () => {
       const h = pacing.current();
       const s = h?.s ?? (narration.busy() ? narration.current() : undefined);
-      if (s && s.pic === undefined) spot.current = { s, at: h?.s === s ? h.at : 0 };
+      if (!s || s.pic !== undefined) return;
+      const moved = spot.current?.s !== s;
+      spot.current = { s, at: h?.s === s ? h.at : 0 };
+      if (moved) keepStop(record.id, spot.current);
     };
     note();
     const t = window.setInterval(note, 1000);
@@ -606,6 +610,21 @@ export function Reader({ record, title, color, book, initial, latest, closing = 
   const picked = useRef(!!initial?.pos && !samePos(initial.pos, latest?.pos));
   // Opening at the mark, the first place found is the mark (opensAtMark).
   const atMark = useRef(opensAtMark(initial));
+  /*
+   * The voice read on past the page while nobody could see it (a locked phone), and the page was
+   * loaded again before it caught up. It goes to the stop once it's open, so Continue goes on from
+   * there. It was read then, not now.
+   */
+  const toCatchUp = useRef(!picked.current && readPast(stoppedBefore, savedAt.current));
+  const readThen = useRef<number | null>(null);
+  useEffect(() => {
+    if (!loc || !toCatchUp.current || !stoppedBefore) return;
+    toCatchUp.current = false;
+    const l = view.current?.listen;
+    if (!l || l.onScreen(stoppedBefore.s, stoppedBefore.at)) return;
+    readThen.current = stoppedBefore.t;
+    l.reach(stoppedBefore.s, stoppedBefore.at);
+  }, [loc, stoppedBefore]);
   /** The sentence lit, or where the light or the voice stopped, when it's on the page on screen. */
   const spotHere = (): Spot | null => {
     const at = pacing.current() ?? narration.place();
@@ -666,6 +685,8 @@ export function Reader({ record, title, color, book, initial, latest, closing = 
     if (first && savedAt.current && !picked.current) lastOpened = savedAt.current;
     // The page set again around the same words, as its font comes, isn't reading on either.
     if (stayed) lastOpened = savedAt.current;
+    if (readThen.current !== null) lastOpened = readThen.current;
+    readThen.current = null;
     picked.current = false;
     savedAt.current = lastOpened;
     onSave({ pos, progress: l.progress, line: l.line, lastOpened, words: book.words, wordsRead: wordsRead.current, mark });

@@ -3,9 +3,18 @@ import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { SpeechReadyRequest, SpeechRequest, type SpeechReady, type SpeechState } from '@breader/shared';
 import type { AppEnv, Deps } from '../context.ts';
+import { turnedAway } from '../engine/index.ts';
 import { ApiError, parse, readJson } from '../lib/errors.ts';
 import { readerCheck } from '../lib/owner.ts';
 import { log } from '../log.ts';
+
+const BUSY = 'The server voice is busy. Try again in a moment.';
+
+/** Its engine is busy, off or starting again, rather than unable to say this sentence: the app asks again. */
+function mayWorkSoon(err: unknown): boolean {
+  if (turnedAway(err)) return true;
+  return (err as { unreached?: boolean }).unreached === true;
+}
 
 /*
  * The server voice (src/speech/), for any reader signed in with a confirmed address: a device too
@@ -42,6 +51,7 @@ export function speechRoutes(deps: Deps) {
       // Under Cloudflare's 100 seconds, with room to spare; the app asks again until it's ready.
       return c.json((await s.ready(voice, 20_000, who(c))) satisfies SpeechReady);
     } catch (err) {
+      if (mayWorkSoon(err)) throw new ApiError(503, 'speech_busy', BUSY);
       log.warn({ err, voice }, 'server voice couldn’t get ready');
       throw new ApiError(500, 'speech_failed', 'The server couldn’t get that voice ready. Try again in a minute.');
     }
@@ -56,7 +66,7 @@ export function speechRoutes(deps: Deps) {
     try {
       said = await s.say(voice, text, who(c));
     } catch (err) {
-      if ((err as { busy?: boolean }).busy) throw new ApiError(503, 'speech_busy', 'The server voice is busy. Try again in a moment.');
+      if (mayWorkSoon(err)) throw new ApiError(503, 'speech_busy', BUSY);
       log.warn({ err, voice }, 'server voice couldn’t say a sentence');
       throw new ApiError(500, 'speech_failed', 'The server voice couldn’t read that part.');
     }

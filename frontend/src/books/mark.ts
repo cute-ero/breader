@@ -59,7 +59,7 @@ export function withChaptersRead(place: MarkPlace, book: LoadedBook): MarkPlace 
   return { ...plain, chapters };
 }
 
-const samePos = (a: Position, b: Position) => a.section === b.section && a.block === b.block && a.offset === b.offset;
+export const samePos = (a: Position, b: Position) => a.section === b.section && a.block === b.block && a.offset === b.offset;
 
 /**
  * Whether a book opens right at its mark, not finished: the reader is at the mark then, however

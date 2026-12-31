@@ -547,6 +547,11 @@ export const FlowView = forwardRef<ViewHandle, Props>(function FlowView({ book, 
     return r.top > v.top && r.top < v.bottom + v.height ? 'next' : 'away';
   };
 
+  /** Turns the page with the voice or the light. Its next word may come before a turn has landed: that's the same turn. */
+  const follow = () => {
+    if (heading.current === null) turn(1);
+  };
+
   /** Turns to a picture stop, or scrolls it to the middle of what can be seen (its top to the top, when it's taller). */
   const showPic = (n: number) => {
     light(null);
@@ -554,7 +559,7 @@ export const FlowView = forwardRef<ViewHandle, Props>(function FlowView({ book, 
     if (!el) return false;
     const place = picPlace(el);
     if (pagesMode) {
-      if (place === 'next') turn(1);
+      if (place === 'next') follow();
     } else if (!steered() && place !== 'away') {
       const r = el.getBoundingClientRect();
       const box = viewRef.current!.getBoundingClientRect();
@@ -581,7 +586,7 @@ export const FlowView = forwardRef<ViewHandle, Props>(function FlowView({ book, 
       light(el ?? null, el ? rangeOf(el, sn.start, sn.end) : null, said);
       const place = placeOf(sn.block, sn.start + at);
       if (pagesMode) {
-        if (place === 'next') turn(1);
+        if (place === 'next') follow();
       } else if (!steered() && (place === 'next' || (centre && at === 0 && place === 'here'))) {
         // Scrolled: bring the words near the top, or in Immersive, the sentence to the middle.
         const v = viewRef.current!;

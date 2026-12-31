@@ -56,11 +56,13 @@ const near = new Set<ApiBase>();
  * manga answer of theirs said (mangaElsewhere). The build's own list is in BUILT_JSON_ONLY.
  */
 const jsonOnly = new Set<ApiBase>();
-/** Home gave no answer the last time it was asked: a gateway's, or none at all. */
-let homeMissed = false;
+/** Since when home has given no answer (a gateway's, or none at all); null once it answers. */
+let homeMissedAt: number | null = null;
 const answered = (base: ApiBase, yes: boolean) => {
   if (yes) heard.set(base, Date.now());
-  if (base === HOME) homeMissed = !yes;
+  if (base !== HOME) return;
+  if (yes) homeMissedAt = null;
+  else homeMissedAt ??= Date.now();
 };
 
 function timeoutFor(base: ApiBase, timeout: number): number {
@@ -155,7 +157,7 @@ async function time(base: ApiBase): Promise<number | null> {
 
 /** The servers to time and try just now: the standby ones too, only while home is away. */
 function inUse(): ApiBase[] {
-  if (homeMissed) return [...SERVERS, ...STANDBY];
+  if (homeMissedAt !== null) return [...SERVERS, ...STANDBY];
   return SERVERS;
 }
 
@@ -362,11 +364,21 @@ async function failure(res: Response, off: string): Promise<ApiError> {
 
 const VOICE_OFF = 'Breader’s computer can’t be reached just now.';
 
-async function laptop(path: string, body: unknown, timeout: number): Promise<Response> {
+/** Home starting again is back within this. A server asleep takes longer to wake, up to a minute. */
+const STARTING_AGAIN_MS = 20_000;
+
+/** Home went away only a moment ago, and `other` would have to be woken. */
+function soonBack(other: ApiBase): boolean {
+  if (!isStandby(other) || homeMissedAt === null) return false;
+  return Date.now() - homeMissedAt < STARTING_AGAIN_MS;
+}
+
+/** `asksAgain`: whoever asks tries again in a moment by itself, so a home starting again is waited for, not a sleeping server. */
+async function laptop(path: string, body: unknown, timeout: number, asksAgain = false): Promise<Response> {
   if (navigator.onLine === false) throw new OfflineError();
   let res = await fetchFrom(HOME, path, body, timeout);
   const other = nextWithMedia(HOME);
-  if (other && (await away(res))) res = await fetchFrom(other, path, body, timeout);
+  if (other && (await away(res)) && !(asksAgain && soonBack(other))) res = await fetchFrom(other, path, body, timeout);
   if (res.ok) return res;
   throw await failure(res, VOICE_OFF);
 }
@@ -411,6 +423,8 @@ export const api = {
     get: async <T>(path: string, timeout = TIMEOUT) => (await laptop(path, undefined, timeout)).json() as Promise<T>,
     post: async <T>(path: string, body: unknown, timeout = TIMEOUT) => (await laptop(path, body, timeout)).json() as Promise<T>,
     raw: (path: string, body: unknown, timeout = TIMEOUT) => laptop(path, body, timeout),
+    /** A sentence's sound, for a voice that asks again by itself (voice/server.ts). */
+    say: (path: string, body: unknown, timeout = TIMEOUT) => laptop(path, body, timeout, true),
   },
   /** Manga, from the server the app is on, or the next when that one's away: JSON, or the response itself for a picture. */
   manga: {
@@ -424,7 +438,7 @@ export const api = {
   /** Which copy of the server is answering. */
   get via(): ApiBase { return active; },
   /** Home is away: the app's on another server, or home didn't answer when last asked. */
-  get away(): boolean { return active !== HOME || homeMissed; },
+  get away(): boolean { return active !== HOME || homeMissedAt !== null; },
   onVia(fn: (b: ApiBase) => void) {
     listeners.add(fn);
     return () => { listeners.delete(fn); };

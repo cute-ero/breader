@@ -133,6 +133,8 @@ interface CastState {
   mates: Record<string, string[]>;
   /** Who's in each opened book, by its voice marks, and the id of the voice the AI picked for them. */
   ai: Record<string, Map<string, string | undefined>>;
+  /** How many times the reader changed who reads whom, here and since the app opened. */
+  changes: number;
 }
 
 /** What was picked here before it was synced: a voice by its key in each model, and in v3's first days by its key alone. */
@@ -153,7 +155,7 @@ const v1 = readLocal<Partial<CastState>>('breader.cast.v1', {});
 let wasOn = v1.on ?? false;
 if (v2.on !== undefined) wasOn = v2.on;
 const kept = readLocal<Partial<CastState & Old>>(KEY, {});
-let state: CastState = { on: kept.on ?? wasOn, colors: {}, voices: {}, series: kept.series ?? {}, mates: {}, ai: {} };
+let state: CastState = { on: kept.on ?? wasOn, colors: {}, voices: {}, series: kept.series ?? {}, mates: {}, ai: {}, changes: 0 };
 const subs = new Set<() => void>();
 
 /** The start of a voice's key ("phonon:everly"), before its id. */
@@ -279,7 +281,15 @@ export function useCast(): CastState {
   );
 }
 
-export const setCastOn = (on: boolean) => set({ ...state, on });
+/** Counts a change the reader makes here, before it's made: the sentence being said starts again for those alone. */
+function byHand() {
+  state = { ...state, changes: state.changes + 1 };
+}
+
+export function setCastOn(on: boolean) {
+  byHand();
+  set({ ...state, on });
+}
 
 /** The picks as they are now, for the voice reading. */
 export const castNow = () => state;
@@ -344,9 +354,9 @@ function pickedFor<T>(all: Picks<T>, book: string, s: CastState, oneEach: boolea
 const voicesFor = (book: string, s: CastState) => pickedFor(s.voices, book, s, false);
 
 /**
- * What the voice reading starts the sentence again for: Characters on or off, and another voice for
- * someone in the book. Not a pick that changes nothing here: the AI's own, or for someone only in
- * another book of the series.
+ * What the voice reading starts the sentence again for, when the reader changes it here (`changes`):
+ * Characters on or off, and another voice for someone in the book. Not a pick that changes nothing
+ * here: the AI's own, or for someone only in another book of the series.
  */
 export function castSig(s: CastState, book: string) {
   const ai = s.ai[book];
@@ -370,11 +380,13 @@ function keepPicks<T>(name: string, all: Picks<T>, book: string, picked: Record<
 }
 
 export function pickVoice(book: string, character: string, voice: string) {
+  byHand();
   keepPicks(VOICES, voicesNow(), book, { [character]: voiceId(voice) });
 }
 
 /** Two people's voices, each to the other. */
 export function swapVoices(book: string, a: Cast, b: Cast) {
+  byHand();
   keepPicks(VOICES, voicesNow(), book, { [a.c.id]: voiceId(b.v.key), [b.c.id]: voiceId(a.v.key) });
 }
 
@@ -488,6 +500,7 @@ function startOver(book: string, voices: Record<string, string | number>) {
   const round = nextRound(book);
   // Last, as in keepPicks.
   delete all[scope];
+  byHand();
   writeSetting(VOICES, { ...all, [scope]: { ...voices, [ROUND]: round } });
 }
 

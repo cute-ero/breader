@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { samePos } from '../../books/mark';
 import type { Loc, ViewHandle } from './FlowView';
 import { lookAt, lookFor, stopLook } from './look';
 import { wordMarks, wordsIn, type Sentence } from './narration';
@@ -169,10 +170,18 @@ export function usePacing(view: RefObject<ViewHandle | null>, active: boolean, l
   }, [view, release]);
 
   // The reader turned the page or went to a chapter while it ran: it carries on from the top of there.
+  const locAt = useRef(loc);
   useEffect(() => {
+    const before = locAt.current;
+    locAt.current = loc;
     const h = here.current;
     const l = listen();
     if (!runningRef.current || !h || !l || turning.current || l.onScreen(h.s, h.at)) return;
+    // Laid out again from the same words (a phone turned sideways): the page goes to the light.
+    if (before && loc && samePos(before, loc)) {
+      l.reach(h.s, h.at);
+      return;
+    }
     const gen = run.current;
     void l.from().then((list) => { if (list[0] && run.current === gen) begin(list[0]); });
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Loc, ViewHandle } from './FlowView';
+import { againAfter } from './again';
 import { italicsIn } from './dom';
 import { lookAt, lookFor, stopLook } from './look';
 import { unlockMusic } from './music';
@@ -9,13 +10,14 @@ import type { Lang } from '@breader/shared/voices';
 import { ENGINE, type VoiceInfo } from './voice/catalog';
 import { browserVoiceFor, sayInBrowser, unlockBrowserVoice } from './voice/browser';
 import { langByHand, sameSpeaks, speaksNow, waitToBeTold, type Speaks } from './voice/lang';
+import { samePos } from '../../books/mark';
 import type { BookRecord } from '../../books/types';
 import { useOnceQuiet } from './onceQuiet';
 import { askFirst, onServer, pairFor, rateOf, readsOnServer, useVoicePrefs, voiceFor, voicePrefs } from './voice/prefs';
 import type { SleepWatch } from './sleep';
 import { readingsWithin, type Reading } from '../../books/furigana';
 import { respell, type Swap } from './voice/sayas';
-import { useSpeech } from './voice/server';
+import { speechTold, useSpeech } from './voice/server';
 import { castColors, castNow, castSig, castVoices, COLOR_ORDER, useCast } from './voice/cast';
 import type { BookColor } from '../../data/colors';
 import { failed, hold, letGoKeys, missingAll, play, prepare, release, retry, setLoudness, showWaiting, synth, unlock, type Clip, type Playing } from './voice/speaker';
@@ -243,6 +245,11 @@ const pause = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 /** About a minute of reading: sound is made this far ahead, as a locked phone may make none. */
 const AHEAD = 900;
 
+/** How many times a sentence's sound is asked for, the one made ahead counted, before the voice can't say it. */
+const TRIES = 3;
+/** The same of the server, which each time is asked over and over for minutes already (voice/server.ts). */
+const SERVER_TRIES = 2;
+
 /** Immersive keeps a scrolled page's sentence near the middle of the screen. */
 const centred = () => voicePrefs().mode === 'immersive';
 
@@ -415,7 +422,6 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
       const l = listen()!;
       const r = last.current;
       const jump = jumped.current;
-      last.current = null;
       jumped.current = false;
       // Behind the voice, the page on screen isn't where to carry on from.
       const list = await shaped((r && (behind.current || jump) ? await l.section(r.section) : await l.from()) ?? []);
@@ -457,7 +463,8 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
       let c = clips.get(k);
       if (!c) {
         const v = voiceOf(s);
-        c = synth(v, saidFor(s, v.lang));
+        const mine = clips;
+        c = synth(v, saidFor(s, v.lang), () => live() && clips === mine);
         c.catch(() => {});
         clips.set(k, c);
       }
@@ -479,7 +486,8 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
           }
         })();
         growing.set(target, p);
-        void p.finally(() => growing.delete(target));
+        const over = () => { growing.delete(target); };
+        p.then(over, over);
       }
       return p;
     };
@@ -493,7 +501,8 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
       for (let j = i + 1; chars < AHEAD; j++) {
         if (j >= list.length) {
           const target = list;
-          void extend(target).then((more) => { if (more && live() && target === list) ahead(); });
+          // One that can't be read is asked for again once the voice gets there.
+          extend(target).then((more) => { if (more && live() && target === list) ahead(); }, () => {});
           return;
         }
         chars += list[j].text.length;
@@ -509,20 +518,30 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
     };
 
     let failures = 0;
+    /** How many times the sentence it's on couldn't be had. */
+    let tries = 0;
+    /** The first of the sentences in a row that couldn't be said: if the voice stops over them, it goes on from there. */
+    let unsaid: Sentence | null = null;
     let lastError = '';
     let toldPair = false;
     while (live()) {
+      // The next chapter first: cut again with nothing left to say, the list would start at the sentence just said.
+      if (i >= list.length) {
+        if (!(await extend(list))) break;
+        if (!live()) return;
+      }
       // A new voice or speed reads from here on.
       const p = voicePrefs();
       // 1 voice or 2, or a new pick for no point of view: cut again from the sentence it's on.
       const now = shapeNow();
       if (now !== shape) {
         shape = now;
-        const s = list[i] ?? last.current;
-        if (s) { last.current = s; jumped.current = true; }
+        last.current = list[i];
+        jumped.current = true;
         ({ list, i } = await fresh());
         clips = new Map();
         if (!live()) return;
+        continue;
       }
       const want = shape === '1' ? [voiceFor(langNow())] : both(langNow());
       const wantKeys = want.map((v) => v.key).join('|');
@@ -535,13 +554,18 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
         const asked = !voices.length && known === 'now';
         voices = [];
         const bytes = await missingAll(want);
-        if (!asked && bytes > 0 && askFirst()) { openSheet(); break; }
+        if (!asked && bytes > 0 && askFirst()) {
+          last.current = list[i];
+          openSheet();
+          break;
+        }
         try {
           for (const v of want) await prepare(v);
         } catch {
           if (!live()) return;
           // Two wouldn't start (a phone short of memory, most likely): one voice, and the sheet says so.
           if (want.length > 1) { pairFailed = true; continue; }
+          last.current = list[i];
           openSheet();
           break;
         }
@@ -567,11 +591,6 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
       }
       const l = listen();
       if (!l) break;
-      if (i >= list.length) {
-        if (!(await extend(list))) break;
-        if (!live()) return;
-        continue;
-      }
       const s = list[i];
       const pic = s.pic !== undefined;
       spot.current = { s, at: 0 };
@@ -592,6 +611,7 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
       let cutOff = false;
       void interrupted.then(() => { cutOff = true; });
       let clip: Clip | null = null;
+      let again = false;
       if (pic) {
         // A picture: Immersive turns to it and waits on it a moment. Normal reads on past it, and
         // so does a voice nobody can see the page of.
@@ -609,6 +629,11 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
         } catch (e) {
           console.warn('A sentence couldn’t be read aloud:', e);
           lastError = e instanceof Error ? e.message : String(e);
+          // Asked for afresh: this may be the sound made ahead, which failed a while ago.
+          clips.delete(keyOf(s));
+          tries++;
+          again = tries < (where === 'server' ? SERVER_TRIES : TRIES);
+          if (again) await Promise.race([pause(againAfter(tries - 1)), interrupted]);
         }
       }
       if (!live()) return;
@@ -622,9 +647,10 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
           end(true);
           return;
         }
-        let marks = wordMarks(s.text, respell(s.text, voiceOf(s).lang).swaps);
+        let marks: ReturnType<typeof wordMarks>;
         let now: Playing;
         if (clip) {
+          marks = wordMarks(s.text, respell(s.text, voiceOf(s).lang).swaps);
           now = play(clip, volume, rate);
         } else {
           // The browser says the words as they're written: respellings are for the voices here.
@@ -662,9 +688,10 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
         cancelAnimationFrame(raf);
         if (player.current === now) player.current = null;
       }
-      cut.current = null;
       if (!live()) return;
+      cut.current = null;
       if (why) {
+        tries = 0;
         await pause(80);
         if (why === 'moved') {
           // From the top of where the reader went, not again from the sentence before.
@@ -679,6 +706,8 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
         // Otherwise the voice or speed changed: say this one again with it.
         continue;
       }
+      if (again) continue;
+      tries = 0;
       if (how === 'paused') {
         // Paused from outside (a call, headphones out, the lock screen): carry on from here.
         last.current = s;
@@ -696,26 +725,33 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
       if (pic) {
         // Looked at, or passed.
       } else if (!clip && browserVoice) {
-        if (how === 'ended') failures = 0;
-        else if (!cutOff && ++failures >= 3) {
+        if (how !== 'ended') {
+          // Another tab took the voice, or it went quiet: this one is said again, or the voice is broken.
+          if (++failures < TRIES) continue;
+          last.current = s;
           failed('The browser’s voice couldn’t read this part of the book.');
           openSheet();
           break;
         }
+        failures = 0;
       } else if (!clip) {
         // Breader's computer reads for this device, which can't itself: it couldn't, even asked again
         // (voice/server.ts), so reading stops here and says why, rather than skip on.
-        if (where === 'server' && !cutOff) {
+        if (where === 'server') {
+          last.current = s;
           failed(`${lastError || 'Breader’s computer couldn’t read this part.'} Tap Read aloud to go on from here.`);
           break;
         }
+        unsaid ??= s;
         if (++failures >= 3) {
+          last.current = unsaid;
           failed(`The voice couldn’t read this part of the book${lastError ? ` (${lastError})` : ''}.`);
           openSheet();
           break;
         }
       } else {
         failures = 0;
+        unsaid = null;
       }
       // Said: its sound goes, or an hour of listening keeps an hour of it, about 300 MB.
       clips.delete(keyOf(s));
@@ -755,7 +791,12 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
     const gen = ++run.current;
     player.current?.stop();
     setPlaying(true);
-    void loop(gen);
+    loop(gen).catch((e: unknown) => {
+      // The book's own text couldn't be read: it stops, rather than show as reading and say nothing.
+      if (run.current !== gen) return;
+      console.error('Reading aloud stopped:', e);
+      end(true);
+    });
   };
 
   /** Pauses, to carry on from this sentence next time. It stays lit meanwhile. */
@@ -776,6 +817,7 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
     unlockMusic();
     // Whether this device keeps up itself, or Breader's computer reads (able.ts): known by now, mostly.
     await checkDevice();
+    await speechTold();
     // Not known yet, or not one with voices here: nothing of theirs to download yet (the loop waits, or asks).
     if (speaks.current.kind !== 'voices') {
       actions.current.start(from);
@@ -800,10 +842,19 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
 
   // A page turned or chapter picked by hand: carry on from the top of it. Not while the page is
   // behind the voice: that's the voice moving on, and the page follows it.
+  const locAt = useRef(loc);
   useEffect(() => {
+    const before = locAt.current;
+    locAt.current = loc;
     const sp = spot.current;
     const l = listen();
     if (!playing || !sp || !l || behind.current || l.onScreen(sp.s, sp.at)) return;
+    // It starts where it did, laid out again with less on it (a phone turned sideways, a picture
+    // that came late): nobody went anywhere, so the page goes to the voice.
+    if (before && loc && samePos(before, loc)) {
+      behind.current = true;
+      return;
+    }
     cut.current?.('moved');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc]);
@@ -836,13 +887,26 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
   // 2 voices: on or off, the pair, and who reads with no point of view, as the loop sees them.
   const twoOn = !!two && prefs.count[prefs.mode] === 2;
   const pair = twoOn ? both(langNow()).map((v) => v.key).join('|') : '';
-  // Character voices: on or off, and the book's picks and reshuffles.
+  // What changes with nobody asking (new marks, the server's voice opening, the book's language told)
+  // is taken up at the next sentence instead: the one being said isn't said again.
+  const byItself = [two, speech, able.voice, langNow()];
+  const itWas = useRef(byItself);
+  useEffect(() => {
+    const cameByItself = byItself.some((now, n) => now !== itWas.current[n]);
+    if (playing && !cameByItself) cut.current?.('prefs');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefs.mode, picked, speed, twoOn, pair, twoOn && prefs.noPov, server]);
+  useEffect(() => { itWas.current = byItself; });
+  // Character voices: on or off, and the book's picks and reshuffles, at once when the reader changes them
+  // here. What comes by itself (marks, the series' books, picks from another device) waits too.
   const castState = useCast();
   const castPicks = castSig(castState, book);
+  const changesWere = useRef(castState.changes);
   useEffect(() => {
-    if (playing) cut.current?.('prefs');
+    if (playing && castState.changes !== changesWere.current) cut.current?.('prefs');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefs.mode, picked, speed, twoOn, pair, twoOn && prefs.noPov, twoOn && two?.made, server, castPicks]);
+  }, [castPicks]);
+  useEffect(() => { changesWere.current = castState.changes; });
   // Louder, softer or muted: the sentence being said changes too.
   useEffect(() => { setLoudness(prefs.volume, prefs.muted); }, [prefs.volume, prefs.muted]);
   // Paused, the lit sentence goes out with a change of mode, which lights its own way.

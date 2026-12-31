@@ -100,8 +100,32 @@ The voices of the AI's cast are picked by the marker: [ai-marker.md](ai-marker.m
   way, the account's first (`moveLibrary.ts`).
 - The server refuses settings over 32 KB whole, so picks go when they'd be longer, a series at a time (`fitting`, on
   both sides): voices first, as a reshuffle picks one for everyone, then colours. The series picked in last goes last.
-- The sentence being read starts again only when someone in the book gets another voice (`castSig`), not as a series
-  comes with the same ones.
+- The sentence being read starts again only when the reader, here, gives someone in the book another voice (`castSig`,
+  `changes`). Picks from another device, or from a series the book is put in, wait for the next sentence.
+
+## Each sentence once
+
+The loop is `features/reader/narration.ts`; `narrationOnce.test.ts` and `e2e/tests/said-once.spec.ts` hold it to this.
+
+- A sentence whose sound didn't come is asked for afresh once it's reached (`TRIES`), never skipped for a failure from
+  when it was made ahead. If reading stops, play goes on from the first sentence not said, never the one before.
+- The server is asked again while it's busy, starting again or away, 25 times for a sentence (`AWAY_TRIES`,
+  `voice/server.ts`), with nothing shown. `speech_failed` is only for a sentence it can't make, tried 3 times: an engine
+  that's busy, stopping, off or not reached answers `speech_busy` (`mayWorkSoon`, `server/src/routes/speech.ts`).
+- Home away for under 20 s is waited for, before the sleeping standby is woken for a sentence (`api.laptop.say`).
+- What stands still is noticed by counting seconds, not by the clock, as a locked phone stops the page (`whenStill`,
+  `lib/whenStill.ts`): sound still for 5 s is loaded again and goes on from where it was; an engine silent for 2 minutes, or
+  failing twice in a row, is ended and another started; the browser's own voice counts as finished once it's quiet.
+- What changes with nobody asking (new marks, the server's voice opening, the book put in another series, voices picked
+  on another device) waits for the next sentence (`byItself`, and `changes` in `voice/cast.ts`).
+  What the reader changes (a voice, the speed, Read on server) says the sentence again with it.
+- A page laid out again where it was (a phone turned sideways) goes to the voice, or to Immersive's light (`pacing.ts`).
+  Only a page the reader turns takes them with it. The voice asks for no second turn while one is still coming (`follow`, `FlowView.tsx`).
+- Its place is kept at each new sentence (`keepStop`, `Reader.tsx`), so a page the phone loads again goes on from there.
+  Paused before the voice is ready, it keeps its place too. One kept while the page couldn't be seen (a locked phone) and
+  newer than the place takes the page to it as the book opens (`readPast`, `stops.ts`).
+- Play pressed before the server has said its voice is open waits for that answer, 3 seconds at most (`speechTold`,
+  `voice/server.ts`): a phone isn't asked to download a voice the server reads with.
 
 ## A book's language
 

@@ -8,6 +8,17 @@ import { API, OUT, ROOT, WEB } from './stack/places.ts';
  */
 /** The size the tests measure pages in. */
 const VIEW = { width: 1100, height: 760 };
+/**
+ * What the tests' Chrome goes without: the computer's own pause key, which goes to every browser with a
+ * sound playing and would stop a test's voice. Chrome keeps only the last such list it's given, so what
+ * Playwright turns off itself (its chromiumSwitches.ts) is here too.
+ */
+const CHROME_WITHOUT = [
+  'HardwareMediaKeyHandling',
+  'AvoidUnnecessaryBeforeUnloadCheckSync', 'DestroyProfileOnBrowserClose', 'HttpsUpgrades', 'HttpsFirstBalancedModeAutoEnable',
+  'LensOverlay', 'MediaRouter', 'PaintHolding', 'ThirdPartyStoragePartitioning', 'AvoidCorsURLLoaderRestartOnRedirect',
+  'OptimizationHints', 'NetworkTimeServiceQuerying', 'AimEnabled', 'PreconnectToSearch',
+];
 const reuse = Boolean(process.env.E2E_REUSE);
 
 export default defineConfig({
@@ -27,7 +38,7 @@ export default defineConfig({
   },
   // Safari's own engine too: it lays out pages, keeps files and handles touch its own way.
   projects: [
-    { name: 'chrome', use: { ...devices['Desktop Chrome'], viewport: VIEW } },
+    { name: 'chrome', use: { ...devices['Desktop Chrome'], viewport: VIEW, launchOptions: { args: [`--disable-features=${CHROME_WITHOUT.join(',')}`] } } },
     { name: 'safari', use: { ...devices['Desktop Safari'], viewport: VIEW, deviceScaleFactor: 1 } },
   ],
   // E2E_REUSE=1: uses a stack left running (npx tsx e2e/stack/api.ts, and app.ts), to try one test over and over.

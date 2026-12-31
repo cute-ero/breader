@@ -318,7 +318,7 @@ function Card({ at, area, lang, onDone }: { at: Picked; area: RefObject<HTMLDivE
     setHearing('making');
     try {
       const p = voicePrefs();
-      const clip = await synth(voiceFor(lang), words);
+      const clip = await synth(voiceFor(lang), words, () => g === s.gen);
       if (g !== s.gen) return;
       const now = play(clip, 1, rateOf(p, lang));
       s.player = now;

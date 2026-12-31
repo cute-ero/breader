@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '../help/test.ts';
-import { addBook, card, firstWord, later, onScreen, openBook, settled, toLibrary, turned, withClock } from '../help/reader.ts';
+import { addBook, card, firstWord, lastRead, later, onScreen, openBook, settled, toLibrary, turned, withClock } from '../help/reader.ts';
 
 /** Waits until `look` gives the same answer twice. */
 async function unmoving(look: () => Promise<string>) {
@@ -232,20 +232,6 @@ test('a book opens at the same words after a reload, and after the letters grow'
   await page.reload();
   await expect.poll(() => onScreen(page, place)).toBe(true);
 });
-
-/** When this browser's one book was last read, as kept here: the later of two devices' places wins by it. */
-const lastRead = (page: Page) => page.evaluate(() => new Promise<number>((resolve) => {
-  const opening = indexedDB.open('breader');
-  opening.onsuccess = () => {
-    const db = opening.result;
-    const asked = db.transaction('kv').objectStore('kv').get('reads');
-    asked.onsuccess = () => {
-      const [read] = Object.values(asked.result as Record<string, { lastOpened: number }>);
-      db.close();
-      resolve(read.lastOpened);
-    };
-  };
-}));
 
 test('a book opens at the same words when its font comes after it, and isn’t read anew by that', async ({ page }) => {
   await addBook(page);

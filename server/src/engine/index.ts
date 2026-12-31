@@ -68,7 +68,7 @@ export function httpRunner(urls: string[], token?: string): HttpRunner {
         signal: AbortSignal.timeout(RUN_MS),
       });
     } catch (err) {
-      throw Object.assign(new Error(`The engine couldn’t be reached: ${(err as Error).message}`), { stopped: true });
+      throw Object.assign(new Error(`The engine couldn’t be reached: ${(err as Error).message}`), { stopped: true, unreached: true });
     }
     if (!res.ok) throw Object.assign(new Error(`The engine answered ${res.status}.`), { stopped: res.status >= 500 });
     const { head, bytes } = unframe<Answered>(new Uint8Array(await res.arrayBuffer()));

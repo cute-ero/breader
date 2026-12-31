@@ -186,7 +186,7 @@ export function threadPool(threads: number, file?: URL): Pool {
   return {
     run(slot, body, transfer, drop) {
       // Stopping: the API asks again elsewhere, or here once the engine is back.
-      if (closed) return Promise.reject(Object.assign(new Error('The engine is stopping.'), { stopped: true }));
+      if (closed) return Promise.reject(Object.assign(new Error('The engine is stopping.'), { stopped: true, off: true }));
       // Phonon's WebAssembly memory never goes back to the system while its thread lives, so letting
       // go of it ends the worker. Anything else it held opens again in the new one when next wanted.
       if (drop.some(isSpeechModel)) letGo(slot);

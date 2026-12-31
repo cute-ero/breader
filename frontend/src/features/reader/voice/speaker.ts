@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Lang } from '@breader/shared/voices';
+import { whenStill } from '../../../lib/whenStill';
 import { engineFiles, RUNTIME, voiceWant, weight, type VoiceInfo } from './catalog';
 import { onServer } from './prefs';
 import { readyOnServer, sayOnServer } from './server';
@@ -116,6 +117,12 @@ interface Pending {
   onBytes?: (name: string, n: number) => void;
 }
 
+/**
+ * An engine asked for something, and silent this many seconds (no answer, no bytes of a file), has died
+ * or hangs. More than the slowest device takes over a long sentence.
+ */
+const SILENT_S = 120;
+
 class Runner {
   private worker = new Worker(new URL('./tts.worker.ts', import.meta.url), { type: 'module' });
   /** The language its model speaks. */
@@ -127,10 +134,19 @@ class Runner {
   up = false;
   came = 0;
   voices = new Map<string, VoiceLoad>();
+  /** How many sentences in a row it couldn't say. */
+  failed = 0;
+  private heard = 0;
+  private stopWatching = () => {};
 
-  constructor(lang: Lang) {
+  /** `onDead`: it broke, or answers nothing any more. */
+  constructor(lang: Lang, onDead?: (r: Runner) => void) {
     this.lang = lang;
+    // With nothing asked of it, it has nothing to say: that's never still.
+    const sign = () => (this.pending.size ? this.heard : Symbol('idle'));
+    if (onDead) this.stopWatching = whenStill(sign, SILENT_S, () => onDead(this));
     this.worker.onmessage = (e: MessageEvent<Reply>) => {
+      this.heard++;
       const r = e.data;
       const p = this.pending.get(r.id);
       if (!p) return;
@@ -145,6 +161,7 @@ class Runner {
     this.worker.onerror = (e) => {
       for (const p of this.pending.values()) p.reject(new Error(e.message || 'The voice engine stopped.'));
       this.pending.clear();
+      onDead?.(this);
     };
   }
 
@@ -167,6 +184,7 @@ class Runner {
 
   /** Ends it, and what it was still asked for, saying why. */
   stop(why = 'Stopped') {
+    this.stopWatching();
     this.worker.terminate();
     for (const p of this.pending.values()) p.reject(new Error(why));
     this.pending.clear();
@@ -175,6 +193,12 @@ class Runner {
 
 /** The reader's engine. */
 let reader: Runner | null = null;
+
+/** Ends an engine that broke, with what it was asked for: the next sentence asked for starts another. */
+function letGoOf(r: Runner) {
+  r.stop('The voice engine stopped.');
+  if (reader === r) reader = null;
+}
 
 /** Unused this long, the engine goes. */
 const IDLE_MS = 5 * 60_000;
@@ -240,7 +264,7 @@ export function prepare(v: VoiceInfo): Promise<void> {
 function loadHere(v: VoiceInfo): VoiceLoad {
   // Another language's engine goes first: it can't speak this one, and two would hold twice the memory.
   if (reader && reader.lang !== v.lang) release(true);
-  reader ??= new Runner(v.lang);
+  reader ??= new Runner(v.lang, letGoOf);
   const r = reader;
   const known = r.voices.get(v.key);
   if (known) return known;
@@ -374,16 +398,24 @@ function loadOnServer(v: VoiceInfo): VoiceLoad {
 
 /**
  * A sentence's sound, at the voice's own pace: play() makes it faster or slower. A voice not here yet
- * loads first, quietly.
+ * loads first, quietly. The server's is asked for only while it's still `wanted`.
  */
-export async function synth(v: VoiceInfo, text: string): Promise<Clip> {
-  if (onServer()) return sayOnServer(v, text);
+export async function synth(v: VoiceInfo, text: string, wanted?: () => boolean): Promise<Clip> {
+  if (onServer()) return sayOnServer(v, text, wanted);
   await loadHere(v).done;
   // Not a new engine: this one was let go while the voice was being readied.
   const r = reader;
   if (!r) throw new Error('Stopped');
-  const res = await r.call({ type: 'say', key: v.key, text });
-  return { audio: res.audio!, rate: res.rate! };
+  try {
+    const res = await r.call({ type: 'say', key: v.key, text });
+    r.failed = 0;
+    return { audio: res.audio!, rate: res.rate! };
+  } catch (e) {
+    // One sentence may be past it. Two in a row, and the engine is what's broken.
+    r.failed++;
+    if (r.failed >= 2) letGoOf(r);
+    throw e;
+  }
 }
 
 /* Playing */
@@ -479,6 +511,10 @@ export function level() {
   return n ? Math.min(1, Math.sqrt(sum / n) * 4) : 0;
 }
 
+/** A sentence that stands still this many seconds as it plays goes on from there by itself, this many times at most. */
+const STILL_S = 5;
+const GOES_ON = 3;
+
 export interface Playing {
   /**
    * Settles when the clip ends, is stopped, is paused from outside (a call, the lock screen), or
@@ -502,6 +538,9 @@ export function play(clip: Clip, volume = 1, speed = 1): Playing {
   const length = clip.audio.length / clip.rate;
   let stopped = false;
   let started = false;
+  let goneOn = 0;
+  /** Where it goes on from. Loaded again, the audio is back at 0 until its sound is there. */
+  let from = 0;
   a.src = url;
   // A new source starts at the default rate, so both are set.
   a.preservesPitch = true;
@@ -516,8 +555,10 @@ export function play(clip: Clip, volume = 1, speed = 1): Playing {
     const finish = (how: 'ended' | 'stopped' | 'paused' | 'refused') => {
       if (settled) return;
       settled = true;
+      stopWatching();
       a.removeEventListener('ended', ended);
       a.removeEventListener('pause', paused);
+      a.removeEventListener('error', goOn);
       if (current?.clip === clip) current = null;
       URL.revokeObjectURL(url);
       resolve(how);
@@ -525,14 +566,42 @@ export function play(clip: Clip, volume = 1, speed = 1): Playing {
     const ended = () => finish('ended');
     // Ending pauses it too, just before 'ended'; and a pause left over from the last clip isn't this one's.
     const paused = () => { if (started && !a.ended) finish(stopped ? 'stopped' : 'paused'); };
+    const begin = () => {
+      const mine = goneOn;
+      a.play().then(() => { started = true; }, (e: Error) => {
+        if (stopped) { finish('stopped'); return; }
+        // Loaded again since, which ends this try.
+        if (mine !== goneOn) return;
+        out.refusal = e?.name || String(e);
+        console.warn('The browser wouldn’t play the voice:', e);
+        finish('refused');
+      });
+    };
+    // The phone's sound broke off under it (an iPhone's sound starting over): the same sound is loaded
+    // again and goes on from where it was.
+    const goOn = () => {
+      if (stopped) { finish('stopped'); return; }
+      if (a.ended) { finish('ended'); return; }
+      goneOn++;
+      if (goneOn > GOES_ON) {
+        out.refusal = 'the sound stopped';
+        finish('refused');
+        return;
+      }
+      from = Math.max(from, a.currentTime);
+      started = false;
+      a.src = url;
+      a.playbackRate = speed;
+      a.addEventListener('loadedmetadata', () => {
+        if (!settled) a.currentTime = from;
+      }, { once: true });
+      begin();
+    };
+    const stopWatching = whenStill(() => a.currentTime, STILL_S, goOn);
     a.addEventListener('ended', ended);
     a.addEventListener('pause', paused);
-    a.play().then(() => { started = true; }, (e: Error) => {
-      if (stopped) { finish('stopped'); return; }
-      out.refusal = e?.name || String(e);
-      console.warn('The browser wouldn’t play the voice:', e);
-      finish('refused');
-    });
+    a.addEventListener('error', goOn);
+    begin();
   });
   out.stop = () => {
     if (stopped) return;

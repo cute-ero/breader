@@ -222,6 +222,34 @@ describe('picking among servers', () => {
     expect(asked.map((a) => a.url)).toEqual([`${HOME}/v1/speech/voices`, `${EU}/v1/speech/voices`]);
   });
 
+  it('waits for a home that just went away, before it wakes a sleeping server for a sentence', async () => {
+    const { api } = await loadMany(AZ, HOME);
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const say = () => api.laptop.say('/v1/speech/say', { text: 'One.' });
+    const bases = () => asked.map((a) => new URL(a.url).origin);
+    down.add(HOME);
+    await expect(say()).rejects.toMatchObject({ code: 'laptop_off' });
+    clock += 19_000;
+    await expect(say()).rejects.toMatchObject({ code: 'laptop_off' });
+    expect(bases()).toEqual([HOME, HOME]);
+    clock += 1_000;
+    await say();
+    expect(bases()).toEqual([HOME, HOME, HOME, AZ]);
+    // Back, and away again: it's waited for afresh.
+    down.clear();
+    await say();
+    down.add(HOME);
+    await expect(say()).rejects.toMatchObject({ code: 'laptop_off' });
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  it('asks a server that’s awake for the sentence at once', async () => {
+    const { api } = await loadMany();
+    down.add(HOME);
+    await api.laptop.say('/v1/speech/say', { text: 'One.' });
+    expect(asked.map((a) => new URL(a.url).origin)).toEqual([HOME, EU]);
+  });
+
   it('says home is off when it and the next server are both away from the voice', async () => {
     const { api } = await loadMany();
     down.add(HOME);

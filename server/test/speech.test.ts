@@ -96,6 +96,27 @@ describe('the server voice', () => {
     expect(heard.length).toBe(count);
   });
 
+  it('has the app ask again while its engine is busy, off or starting again, but not for a sentence it can’t say', async () => {
+    const b = await loggedIn(OPEN.replace('open-', 'open4-'), true);
+    const real = fake.say;
+    const failsWith = async (flags: object) => {
+      fake.say = async () => { throw Object.assign(new Error('No.'), flags); };
+      const { status, body } = await b.post('/v1/speech/say', say);
+      return [status, body.code];
+    };
+    expect(await failsWith({ busy: true })).toEqual([503, 'speech_busy']);
+    expect(await failsWith({ off: true })).toEqual([503, 'speech_busy']);
+    expect(await failsWith({ stopped: true, unreached: true })).toEqual([503, 'speech_busy']);
+    // A sentence that brings its worker down would do it again.
+    expect(await failsWith({ stopped: true })).toEqual([500, 'speech_failed']);
+    expect(await failsWith({})).toEqual([500, 'speech_failed']);
+    fake.say = real;
+    const ready = fake.ready;
+    fake.ready = async () => { throw Object.assign(new Error('No.'), { off: true }); };
+    expect((await b.post('/v1/speech/ready', { voice: 'phonon:everly' })).body.code).toBe('speech_busy');
+    fake.ready = ready;
+  });
+
   it('says it’s off where the server has no voice, as on the fallback', async () => {
     const b = browser();
     expect((await b.get('/v1/speech')).body).toEqual({ allowed: false, voices: [] });

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { serve, type ServerType } from '@hono/node-server';
 import { afterAll, describe, expect, it } from 'vitest';
-import { makeEngine, type Engine } from '../src/engine/index.ts';
+import { httpRunner, makeEngine, type Engine } from '../src/engine/index.ts';
 import { makeEngineApp, pixelsOf, speedMeter, threadPool, type Pool } from '../src/engine/serve.ts';
 import { frame, unframe } from '../src/engine/wire.ts';
 import type { Body } from '../src/engine/worker.ts';
@@ -269,6 +269,12 @@ parentPort.on('message', ({ id, body }) => setTimeout(() => parentPort.postMessa
     }
   });
 
+  it('that isn’t there is told apart from one whose worker stopped on a job', async () => {
+    const nobody = httpRunner(['http://127.0.0.1:1']);
+    const asked = nobody.submit(0, { kind: 'live', who: 'a', model: null, ask: { type: 'free' } } as unknown as Parameters<typeof nobody.submit>[1]);
+    await expect(asked).rejects.toMatchObject({ stopped: true, unreached: true });
+  });
+
   it('closes once the jobs running are done', async () => {
     const { pool, dir } = await slowPool();
     try {
@@ -277,8 +283,8 @@ parentPort.on('message', ({ id, body }) => setTimeout(() => parentPort.postMessa
       await second;
       await new Promise((r) => setTimeout(r, 50));
       const closing = pool.close();
-      // Jobs asked while it closes aren't started: the API asks again later.
-      await expect(pool.run(1, job(0), [], [])).rejects.toMatchObject({ stopped: true });
+      // Jobs asked while it closes aren't started: the API asks another engine, or says it's off for now.
+      await expect(pool.run(1, job(0), [], [])).rejects.toMatchObject({ stopped: true, off: true });
       await closing;
       expect((await first).samples).toBeGreaterThan(0);
     } finally {

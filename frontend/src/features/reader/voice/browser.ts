@@ -1,3 +1,4 @@
+import { whenStill } from '../../../lib/whenStill';
 import type { Playing } from './speaker';
 import { OTHER, UNDETERMINED } from './lang';
 
@@ -11,6 +12,11 @@ const synth = () => (typeof window !== 'undefined' ? window.speechSynthesis : un
 
 /** How long to wait for a browser that lists its voices only after a while (Chrome). */
 const LIST_WAIT_MS = 1_500;
+
+/** A browser that says nothing for this many seconds has finished, whether or not it says so. */
+const QUIET_S = 3;
+/** The longest a sentence may take, in seconds: well over what the slowest voice needs. */
+const mostSeconds = (text: string, speed: number) => Math.ceil(20 + text.length / 3 / speed);
 
 /** The browser's voices, once it has listed them. */
 async function listed(): Promise<SpeechSynthesisVoice[]> {
@@ -54,6 +60,8 @@ export function sayInBrowser(text: string, voice: SpeechSynthesisVoice, marks: A
   u.volume = Math.max(0, Math.min(1, volume));
   let at = 0;
   let stopped = false;
+  let began = false;
+  u.onstart = () => { began = true; };
   u.onboundary = (e) => {
     if (e.name === 'word' || e.name === undefined) at = e.charIndex;
   };
@@ -71,20 +79,33 @@ export function sayInBrowser(text: string, voice: SpeechSynthesisVoice, marks: A
       s.cancel();
     },
   };
-  out.done = new Promise((resolve) => {
-    u.onend = () => resolve(stopped ? 'stopped' : 'ended');
-    u.onerror = (e) => {
-      if (stopped || e.error === 'interrupted' || e.error === 'canceled') {
-        resolve('stopped');
-        return;
-      }
-      out.refusal = e.error;
-      resolve('refused');
-    };
-  });
   // Anything still in its queue (another tab's, a sentence cut short) goes first.
   s.cancel();
   s.speak(u);
+  out.done = new Promise((resolve) => {
+    const finish = (how: 'ended' | 'stopped' | 'refused') => {
+      notQuiet();
+      notLong();
+      resolve(how);
+    };
+    u.onend = () => finish(stopped ? 'stopped' : 'ended');
+    u.onerror = (e) => {
+      if (stopped || e.error === 'interrupted' || e.error === 'canceled') {
+        finish('stopped');
+        return;
+      }
+      out.refusal = e.error;
+      finish('refused');
+    };
+    // Browsers sometimes never say that a sentence ended.
+    const over = () => finish(began && !stopped ? 'ended' : 'stopped');
+    const sign = () => (s.speaking || s.pending ? Symbol('speaking') : 'quiet');
+    const notQuiet = whenStill(sign, QUIET_S, over);
+    const notLong = whenStill(() => at, mostSeconds(text, speed), () => {
+      s.cancel();
+      over();
+    });
+  });
   return out;
 }
 
