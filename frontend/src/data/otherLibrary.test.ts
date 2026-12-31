@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fitting, withPrefs } from '@breader/shared/castPicks';
+import { PREFS_CHARS } from '@breader/shared/limits';
+import type { NewMutation } from '@breader/shared/protocol';
 import type { BookRecord } from '../books/types';
 import { ApiError, fileBook, makeLocks, makeServer, OfflineError, storeOver, UploadError } from './syncFixture';
 
@@ -19,6 +22,8 @@ const notices: string[] = [];
 const sent: string[] = [];
 /** Whether saving these to the device fails. */
 let saveFails: (entries: Record<string, unknown>) => boolean = () => false;
+/** The reader settings kept here. */
+let settings: Record<string, unknown> | null = null;
 let refusesFile: (url: string) => Error | null = () => null;
 
 // The library is a hook: here it's called once, outside React.
@@ -44,7 +49,7 @@ vi.mock('../lib/store', () => ({
   },
   Cleared: class Cleared extends Error {},
   LIFE: 'life',
-  readLocal: (_key: string, fallback: unknown) => fallback,
+  readLocal: (key: string, fallback: unknown) => (key === 'breader.reader.v1' && settings) || fallback,
   clearLocal: () => {},
 }));
 vi.mock('../lib/tabs', () => ({
@@ -103,6 +108,7 @@ beforeEach(() => {
   notices.length = 0;
   sent.length = 0;
   refusesFile = () => null;
+  settings = null;
   server = makeServer();
   locks = makeLocks();
   vi.stubGlobal('window', { setTimeout, clearTimeout, setInterval: () => 0, addEventListener: () => {}, dispatchEvent: () => {}, location: { hash: '' } });
@@ -417,6 +423,18 @@ describe('a file that doesn’t reach storage', () => {
     expect(last.state).toBe('synced');
   });
 
+  it('doesn’t count as the server being away', async () => {
+    refusesFile = () => new UploadError(0);
+    const { sync } = await browser([books[0]]);
+    expect(sync.serverAway()).toBe(false);
+    const ask = vi.spyOn(server, 'ask').mockRejectedValue(new OfflineError('away'));
+    await sync.flush();
+    expect(sync.serverAway()).toBe(true);
+    ask.mockRestore();
+    await sync.flush();
+    expect(sync.serverAway()).toBe(false);
+  });
+
   it('is forgotten when its book is gone and the server asks for everything again', async () => {
     const later = Date.now() + 3_600_000;
     const { sync } = await browser([books[0]], { sync: { needsSnapshot: true, resend: true, waits: { gone: { tries: 3, until: later }, u1: { tries: 3, until: later } } } });
@@ -467,5 +485,72 @@ describe('a sync that fails', () => {
     ask.mockRejectedValue(new ApiError(413, 'too_large', 'That request is too large.'));
     await sync.flush();
     expect(said.message).toBe('That request is too large.');
+  });
+});
+
+describe('settings longer than the server takes', () => {
+  /** Colours picked in this many series, more than fit. */
+  const colours = (series: number) => Object.fromEntries(Array.from({ length: series }, (_, i) => [`series:${i} ${'x'.repeat(200)}`, { lead: 'moss' }]));
+  /** The settings pushed, as the server was sent them. */
+  const pushed = (calls: unknown[][]) => {
+    const all = calls.flatMap(([, , body]) => (body as { mutations?: NewMutation[] } | undefined)?.mutations ?? []);
+    return all.flatMap((m) => (m.type === 'settings.put' ? [m.prefs] : []));
+  };
+
+  it('go up without the colours picked first, so the others still sync', async () => {
+    const { sync } = await browser([]);
+    const ask = vi.spyOn(server, 'ask');
+    const castColors = colours(300);
+    sync.record({ type: 'settings.put', prefs: { theme: 'dusk', castColors } });
+    // Taken into the outbox in a moment.
+    await vi.waitFor(async () => {
+      await sync.flush();
+      expect(pushed(ask.mock.calls)).toHaveLength(1);
+    });
+    const [prefs] = pushed(ask.mock.calls);
+    expect(prefs.theme).toBe('dusk');
+    expect(JSON.stringify(prefs).length).toBeLessThanOrEqual(PREFS_CHARS);
+    // No more than it takes: one more wouldn't fit.
+    const left = Object.keys(prefs.castColors as object);
+    expect(left).toEqual(Object.keys(castColors).slice(-left.length));
+    expect(JSON.stringify(prefs).length).toBeGreaterThan(PREFS_CHARS - 300);
+  });
+
+  it('go up so as well with all this browser holds', async () => {
+    settings = { theme: 'dusk', castColors: colours(300) };
+    const ask = vi.spyOn(server, 'ask');
+    await browser([], { sync: { needsSnapshot: true } });
+    const [prefs] = pushed(ask.mock.calls);
+    expect(prefs.theme).toBe('dusk');
+    expect(JSON.stringify(prefs).length).toBeLessThanOrEqual(PREFS_CHARS);
+  });
+
+  it('go up without voices before colours, the series reshuffled first gone first', () => {
+    const everyone = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`person-${i}`.padEnd(12, 'x'), 'everly']));
+    const castVoices = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`series:${i} saga`, everyone]));
+    const castColors = colours(3);
+    const { castVoices: left, ...others } = fitting({ theme: 'dusk', castColors, castVoices });
+    expect(others).toEqual({ theme: 'dusk', castColors });
+    const kept = Object.keys(left as object);
+    expect(kept.length).toBeGreaterThan(8);
+    expect(kept).toEqual(Object.keys(castVoices).slice(-kept.length));
+    // Only when no voices are left do colours go.
+    const last = fitting({ castColors: colours(300), castVoices });
+    expect(last.castVoices).toEqual({});
+    expect(Object.keys(last.castColors as object)).not.toHaveLength(0);
+  });
+
+  it('keep the voices a device sent, in whatever order the server had them', () => {
+    const everyone = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`person-${i}`, 'everly']));
+    const castVoices = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`series:${i}`, everyone]));
+    const picked = { 'series:0': { lead: 'zoey' } };
+    const kept = withPrefs({ castVoices }, { castVoices: picked });
+    expect(JSON.stringify(kept).length).toBeLessThanOrEqual(PREFS_CHARS);
+    expect(kept.castVoices).toHaveProperty('series:0', { ...everyone, lead: 'zoey' });
+  });
+
+  it('that fit go up as they are', () => {
+    const prefs = { theme: 'dusk', castColors: colours(3) };
+    expect(fitting(prefs)).toBe(prefs);
   });
 });

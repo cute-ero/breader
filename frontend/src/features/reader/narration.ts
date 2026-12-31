@@ -557,7 +557,7 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
       colors = new Map();
       if (shape.startsWith('cast') && marks.current && voices.length) {
         castNext = castVoices(book, ENGINE, marks.current, langNow());
-        colors = castColors(book);
+        colors = castColors(book, marks.current);
       }
       const castNextKeys = [...castNext].map(([k, v]) => `${k}=${v.key}`).join(',');
       if (castNextKeys !== castKeys) {

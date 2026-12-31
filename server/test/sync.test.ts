@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { PREFS_CHARS } from '@breader/shared';
+
 import { book, primary, push, registered } from './helpers.ts';
 
 describe('sync', () => {
@@ -283,6 +285,58 @@ describe('sync', () => {
     const p = (await b.get('/v1/sync/pull?since=0')).body;
     expect(p.books.map((x: { title: string }) => x.title)).toEqual(['Kept']);
     expect(p.reads[0].read.progress).toBe(0.4);
+  });
+
+  it('refuses settings that are too long whole, each time, and takes the rest of the batch', async () => {
+    const { b } = await registered();
+    const a = book({ title: 'Kept' });
+    const long = { filler: 'x'.repeat(PREFS_CHARS) };
+    const send = (theme: string) => b.post('/v1/sync/push', push('long', { type: 'settings.put', prefs: { theme, ...long } }, { type: 'book.put', book: a }));
+    for (const theme of ['dusk', 'night']) {
+      const r = await send(theme);
+      expect(r.status).toBe(200);
+      expect(r.body.rejected).toEqual([{ id: r.body.lastMutationId - 1, code: 'bad_change', message: 'Settings are too large (prefs)' }]);
+    }
+    const p = (await b.get('/v1/sync/pull?since=0')).body;
+    expect(p.books).toHaveLength(1);
+    expect(p.settings).toBeNull();
+  });
+
+  it('keeps the voices started over last, though a device that was away sends the ones from before with its other settings', async () => {
+    const { b } = await registered();
+    const send = (client: string, prefs: object) => b.post('/v1/sync/push', push(client, { type: 'settings.put', prefs }));
+    await send('phone', { theme: 'dusk', castVoices: { one: { lead: 'zoey' }, two: { foe: 'everly' } } });
+    await send('phone', { theme: 'dusk', castVoices: { one: { round: 1 }, two: { foe: 'everly' } } });
+    await send('laptop', { theme: 'night', castVoices: { one: { lead: 'zoey', friend: 'delia' }, two: { friend: 'delia' } } });
+    const voices = async () => (await b.get('/v1/sync/pull?since=0')).body.settings;
+    expect(await voices()).toEqual({ theme: 'night', castVoices: { one: { round: 1 }, two: { foe: 'everly', friend: 'delia' } } });
+    // One from before voices were synced sends none.
+    await send('old', { theme: 'dawn' });
+    expect(await voices()).toEqual({ theme: 'dawn', castVoices: { one: { round: 1 }, two: { foe: 'everly', friend: 'delia' } } });
+  });
+
+  it('keeps the colours another device picked, though one that was away sends only its own with its other settings', async () => {
+    const { b } = await registered();
+    const send = (client: string, prefs: object) => b.post('/v1/sync/push', push(client, { type: 'settings.put', prefs }));
+    await send('phone', { theme: 'dusk', castColors: { one: { lead: 'moss' }, two: { foe: 'clay' } } });
+    await send('laptop', { theme: 'night', castColors: { one: { lead: 'sage', friend: null } } });
+    const { settings } = (await b.get('/v1/sync/pull?since=0')).body;
+    expect(settings).toEqual({ theme: 'night', castColors: { one: { lead: 'sage', friend: null }, two: { foe: 'clay' } } });
+  });
+
+  it('keeps settings no longer than a push may be, with the voices sent last, as two devices send others', async () => {
+    const { b } = await registered();
+    const everyone = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`person-${i}`, 'everly']));
+    const reshuffled = (device: string) => Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`series:${device} ${i}`, everyone]));
+    for (const device of ['phone', 'laptop']) {
+      const r = await b.post('/v1/sync/push', push(device, { type: 'settings.put', prefs: { theme: device, castVoices: reshuffled(device) } }));
+      expect(r.body.rejected).toEqual([]);
+    }
+    const { settings } = (await b.get('/v1/sync/pull?since=0')).body;
+    expect(JSON.stringify(settings).length).toBeLessThanOrEqual(PREFS_CHARS);
+    expect(settings.theme).toBe('laptop');
+    expect(settings.castVoices).toMatchObject(reshuffled('laptop'));
+    expect(Object.keys(settings.castVoices).length).toBeGreaterThan(10);
   });
 
   it('serialises concurrent pushes so revs never repeat', async () => {

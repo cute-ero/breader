@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { fitting } from '@breader/shared/castPicks';
 import { normalizeKey } from '@breader/shared/key';
 import { SYNC } from '@breader/shared/limits';
 import type { AccountResponse, Book, LibraryResponse, Mutation, NewMutation, PullResponse, PushResponse, SyncedBook, UploadRequest, UploadResponse } from '@breader/shared/protocol';
@@ -170,8 +171,9 @@ function setStatus(next: Partial<SyncStatus>) {
   watchers.forEach((w) => w(status));
 }
 api.onVia(() => setStatus({}));
-/** The last sync got no good answer: the server can't be reached, or failed. */
-export const serverAway = () => status.state === 'offline' || status.state === 'error';
+let away = false;
+/** The last sync got no good answer: the server can't be reached, or failed. Not a file that didn't upload. */
+export const serverAway = () => away;
 
 async function load(): Promise<SyncState> {
   return { ...fresh(), ...(await store.get<SyncState>(KEY)) };
@@ -316,6 +318,7 @@ function enqueue(s: SyncState, m: NewMutation) {
     }
   } else if (m.type === 'settings.put') {
     s.outbox = s.outbox.filter((x) => x.type !== 'settings.put');
+    m = { ...m, prefs: fitting(m.prefs) };
   } else if (m.type === 'voice.put') {
     const { id } = m.voice;
     s.outbox = s.outbox.filter((x) => !(x.type === 'voice.put' && x.voice.id === id));
@@ -427,7 +430,7 @@ async function queueSnapshotLocked() {
     if (ids.has(bookId)) muts.push(wholeEdit(bookId, e));
   }
   const prefs = readLocal<Record<string, unknown> | null>(SETTINGS, null);
-  if (prefs) muts.push({ type: 'settings.put', prefs });
+  if (prefs) muts.push({ type: 'settings.put', prefs: fitting(prefs) });
   muts.push(...(await allCountsLocked(ids)));
   if (resend) for (const r of s.removed ?? []) if (!ids.has(r.id)) muts.push({ type: 'book.remove', bookId: r.id });
   // What a list import found stays: the library can't make it again.
@@ -765,9 +768,11 @@ export function flush(): Promise<void> {
     try {
       await withData(() => host!.settleLocked());
     } catch {
+      away = true;
       setStatus({ state: 'error', message: 'This device couldn’t save your changes.' });
       return;
     }
+    away = false;
     if (!(await read()).libraryId) return setStatus({ state: 'off' });
     setStatus({ state: 'syncing' });
     try {
@@ -799,6 +804,7 @@ export function flush(): Promise<void> {
       const waiting = await uploadsWaiting();
       setStatus({ state: waiting ? 'error' : 'synced', lastSynced: Date.now(), message: waiting });
     } catch (e) {
+      away = true;
       if (e instanceof ApiError && e.code === 'library_moved') movedAway = true;
       if (e instanceof OfflineError) setStatus({ state: 'offline', message: e.message });
       else {

@@ -362,6 +362,24 @@ export const aiFirst = pgTable('ai_first', {
 });
 
 /**
+ * The colours a book's people were given in a library (lib/castColors.ts), by their id across the
+ * series, once and for good: `colors` has each one's number among the CAST_COLORS. `series` is what
+ * the app calls the book's series (seriesKey), so its other books give them the same. Not fed: it's
+ * read and written in Supabase alone.
+ */
+export const castColors = pgTable(
+  'cast_colors',
+  {
+    libraryId: text('library_id').notNull().references(() => libraries.id, { onDelete: 'cascade' }),
+    bookId: text('book_id').notNull(),
+    series: text('series'),
+    colors: jsonb('colors').$type<Record<string, number>>().notNull(),
+    at: at('at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.libraryId, t.bookId] })],
+);
+
+/**
  * Which series a search found are one series, as the model told (manga/same.ts): each card, by its id
  * where it was found, and its group. Cards in one group are shown as one. A card the model looked at
  * and found no other copy of is a group of its own, so it isn't asked about again. `names` are the

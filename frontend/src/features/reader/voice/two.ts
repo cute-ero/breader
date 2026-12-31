@@ -1,4 +1,4 @@
-import type { AiVoicesResponse } from '@breader/shared/ai';
+import { COLORED, type AiVoicesResponse } from '@breader/shared/ai';
 import type { Sentence } from '../narration';
 import type { Engine } from './catalog';
 
@@ -30,6 +30,8 @@ export interface Marks {
   picks: Map<number, Record<Engine, string>>;
   /** Each speaker's id across the series, by key (AiCastMember.id). */
   ids: Map<number, string>;
+  /** The people given a colour of their own, by that id: which one, a number (voice/cast.ts). */
+  colors: Map<string, number>;
 }
 
 const before = (a: readonly [number, number, ...unknown[]], s: number, b: number) => a[0] < s || (a[0] === s && a[1] <= b);
@@ -48,6 +50,16 @@ function lastAt(list: ReadonlyArray<readonly [number, number, ...unknown[]]>, s:
 
 const byPlace = (x: readonly [number, number, ...unknown[]], y: readonly [number, number, ...unknown[]]) => x[0] - y[0] || x[1] - y[1];
 
+/** Who says most in the whole book, by key: given the colours in turn where the server gave none (an older one, or offline). */
+function byLines(r: AiVoicesResponse): Array<[number, number]> {
+  const lines = new Map<number, number>();
+  for (const who of r.who ?? []) {
+    if (who >= 0) lines.set(who, (lines.get(who) ?? 0) + 1);
+  }
+  const most = [...lines].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, COLORED);
+  return most.map(([key], n) => [key, n]);
+}
+
 export function marksOf(r: AiVoicesResponse): Marks {
   const lines = new Map<string, Array<[number, number, Two, number]>>();
   for (const [i, [s, b, start, end, g]] of r.spans.entries()) {
@@ -62,6 +74,11 @@ export function marksOf(r: AiVoicesResponse): Marks {
   const picks = new Map<number, Record<Engine, string>>();
   for (const [key, phonon] of r.picks ?? []) picks.set(key, { phonon });
   const ids = new Map<number, string>(r.ids ?? []);
+  const colors = new Map<string, number>();
+  for (const [key, n] of r.colors ?? byLines(r)) {
+    const id = ids.get(key);
+    if (id) colors.set(id, n);
+  }
   return {
     made: r.made,
     prints: r.sections,
@@ -76,6 +93,7 @@ export function marksOf(r: AiVoicesResponse): Marks {
     },
     picks,
     ids,
+    colors,
   };
 }
 

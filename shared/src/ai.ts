@@ -331,7 +331,19 @@ export interface AiVoicesResponse {
   picks?: Array<[number, string]>;
   /** Everyone's id across the series (AiCastMember.id): [key, id]. */
   ids?: Array<[number, string]>;
+  /**
+   * The people with a colour of their own, the same in every book of the series: [key, which of the
+   * CAST_COLORS]. Missing from an older server's answer, or while its database is away.
+   */
+  colors?: Array<[number, number]>;
 }
+
+/** How many of a book's people, the ones with most to say in all of it, get a colour of their own. */
+export const COLORED = 8;
+/** How many colours there are for them: the app's book colours, less graphite and the two that stand for her and him. */
+export const CAST_COLORS = 11;
+/** How many of a series' other books the app names as it asks for a book's colours: what an address has room for. */
+export const SERIES_MATES = 100;
 
 /** Someone in a book with a voice of their own, as far as the reader has read. */
 export interface AiCastMember {

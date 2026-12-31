@@ -110,6 +110,7 @@ function marksOf(c: Case): Marks {
     tellerAt: () => -1,
     picks: new Map(),
     ids: new Map(),
+    colors: new Map(),
   };
 }
 

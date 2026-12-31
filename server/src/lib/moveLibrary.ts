@@ -1,6 +1,7 @@
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core';
 import type pg from 'pg';
 import { MOST_EXTENSIONS, PREFS_CHARS } from '@breader/shared';
+import { fitting, PICKS, withPicks } from '@breader/shared/castPicks';
 import { libraryItems, readingStates, readingTime, trackerSeries } from '../db/schema.ts';
 import { ApiError } from './errors.ts';
 
@@ -24,6 +25,7 @@ export const LIBRARY_COLUMNS: Record<string, string> = {
   'ai_books.library_id': 'moves, so a book the reader said yes to is still their own yes',
   'ai_first.library_id': 'moves, unless the account put a book first already',
   'blobs.owner_library_id': 'moves; a file the account has already is kept once',
+  'cast_colors.library_id': 'moves, unless the account gave the book’s people colours already',
   'comments.library_id': 'stays: nothing reads comments any more',
   'commenters.library_id': 'stays: nothing reads comments any more',
   'copied_books.copy_id': 'moves, so its files still open',
@@ -450,7 +452,10 @@ function bothLists(old: unknown, mine: unknown, { from, to }: Move): Prefs[] {
   return out;
 }
 
-/** The account's settings, with the key library's where it has none. One kept by book goes by the book's id now. */
+/**
+ * The account's settings, with the key library's where it has none. One kept by book goes by the
+ * book's id now, and what was picked for a series' people is brought person by person.
+ */
 function bothPrefs(old: Prefs, mine: Prefs, names: Names): Prefs {
   const out: Prefs = { ...old, ...mine };
   for (const [setting, value] of Object.entries(old)) {
@@ -460,6 +465,7 @@ function bothPrefs(old: Prefs, mine: Prefs, names: Names): Prefs {
     const own = mine[setting];
     if (own === undefined) out[setting] = renamed;
     if (isObject(own)) out[setting] = { ...renamed, ...own };
+    if (isObject(own) && PICKS.includes(setting)) out[setting] = withPicks(renamed, own);
   }
   return out;
 }
@@ -473,7 +479,7 @@ async function moveSettings(move: Move, rev: number, names: Names): Promise<void
   let list: Prefs = {};
   if (old[SHARED_LIST] || mine[SHARED_LIST]) list = { [SHARED_LIST]: bothLists(old[SHARED_LIST], mine[SHARED_LIST], move) };
   // Settings longer than a push may carry would never sync again: then only the list comes, or nothing.
-  const tries = [{ ...bothPrefs(old, mine, names), ...list }, { ...mine, ...list }, mine];
+  const tries = [fitting({ ...bothPrefs(old, mine, names), ...list }), { ...mine, ...list }, mine];
   const prefs = tries.find((p) => JSON.stringify(p).length <= PREFS_CHARS) ?? mine;
   await c.query(
     `INSERT INTO library_settings (library_id, prefs, rev) VALUES ($1, $2, $3)
@@ -572,6 +578,11 @@ async function moveRest({ c, from, to }: Move, names: Names): Promise<void> {
   await c.query(
     `WITH g AS (DELETE FROM ai_first WHERE library_id = $1 RETURNING *)
      INSERT INTO ai_first (library_id, book_id, at) SELECT $2, ${BOOK_ID}, at FROM g ON CONFLICT DO NOTHING`,
+    [...both, JSON.stringify(names)],
+  );
+  await c.query(
+    `WITH g AS (DELETE FROM cast_colors WHERE library_id = $1 RETURNING *)
+     INSERT INTO cast_colors (library_id, book_id, series, colors, at) SELECT $2, ${BOOK_ID}, series, colors, at FROM g ON CONFLICT DO NOTHING`,
     [...both, JSON.stringify(names)],
   );
   await c.query(

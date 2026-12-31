@@ -33,7 +33,7 @@ import { MangaView } from './MangaView';
 import { unlockMusic, useMusic } from './music';
 import { overlaps, usePacing, type Spot } from './pacing';
 import { PdfView } from './PdfView';
-import { castInSeries } from './voice/cast';
+import { castInSeries, castMarked, settlePicks } from './voice/cast';
 import { useServerSeat } from './serverPanels';
 import { checkDevice } from './able';
 import { refreshSpeech } from './voice/server';
@@ -79,6 +79,8 @@ interface Props {
   onBook?: (book: LoadedBook) => void;
   /** The series the library has it in (gallery/series.ts seriesKey), whose books share their character voices. */
   series?: string;
+  /** That series' other books in the library, by id: their people keep their colours here. */
+  mates?: string[];
 }
 
 /** A touch, from React or from the page itself. */
@@ -90,7 +92,7 @@ const samePos = (a: Position, b: Position | undefined) => !!b && a.section === b
 
 const MEDIA_KEYS: Record<string, 'play' | 'pause' | 'toggle'> = { MediaPlayPause: 'toggle', MediaPlay: 'play', MediaPause: 'pause', MediaStop: 'pause' };
 
-export function Reader({ record, title, color, book, initial, latest, closing = false, covered = false, onBack, onSave, onReadTime = noTime, onRemove, onScreenshot, ai = false, onAi, onBook, series }: Props) {
+export function Reader({ record, title, color, book, initial, latest, closing = false, covered = false, onBack, onSave, onReadTime = noTime, onRemove, onScreenshot, ai = false, onAi, onBook, series, mates }: Props) {
   const [chosen, change] = useReaderSettings();
   /** Its words run right to left, so it only scrolls. */
   const leftward = book.kind === 'flow' && book.dir === 'rtl';
@@ -146,9 +148,17 @@ export function Reader({ record, title, color, book, initial, latest, closing = 
   const bookAi = useBookAi(record.id, ai);
   const { status: aiStatus, progress: aiProgress } = bookAi;
   const loadNotes = useCallback(() => loadRevisit(record.id), [record.id]);
-  const marks = useVoiceMarks(record.id, bookAi);
+  const marks = useVoiceMarks(record.id, bookAi, series, mates);
   // A voice picked for someone here reads them in the series' other books too (voice/cast.ts).
-  useEffect(() => castInSeries(record.id, series ?? null), [record.id, series]);
+  // Told again only when the books are others, not each time the library changes.
+  const beside = (mates ?? []).join(',');
+  useEffect(() => {
+    castInSeries(record.id, series ?? null, beside.split(','));
+    void settlePicks(record.id);
+  }, [record.id, series, beside]);
+  useEffect(() => {
+    if (marks) castMarked(record.id, marks);
+  }, [record.id, marks]);
   const round = useRound();
   usePageTitle(title || book.title);
   // Play on a book in a language with no voices here: the card that says so, and where to start once the browser's voice is chosen.
@@ -984,6 +994,7 @@ export function Reader({ record, title, color, book, initial, latest, closing = 
     } : null,
     revisit: aiStatus.revisit ? { load: loadNotes } : null,
     two: twoState,
+    marks,
     music: musicState,
     letAi: onAi,
     aiProgress,

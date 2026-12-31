@@ -46,15 +46,16 @@ let seen: Seen;
 let drawn = 0;
 let root: ReturnType<typeof createRoot>;
 
-function Book({ on, playing }: { on: boolean; playing: boolean }) {
+function Book({ on, playing, series, mates }: { on: boolean; playing: boolean; series?: string; mates?: string[] }) {
   drawn++;
   const ai = useBookAi('b1', on);
-  const marks = useVoiceMarks('b1', ai);
+  const marks = useVoiceMarks('b1', ai, series, mates);
   useMusic(view, 'b1', ai, true, { playing, current: () => sentence }, { running: false, current: () => null });
   seen = { ai, marks };
   return null;
 }
-const show = ({ on = true, playing = false } = {}) => act(async () => root.render(createElement(Book, { on, playing })));
+const show = ({ on = true, playing = false, ...where }: { on?: boolean; playing?: boolean; series?: string; mates?: string[] } = {}) =>
+  act(async () => root.render(createElement(Book, { on, playing, ...where })));
 const after = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const keptNow = () => localStorage.getItem('breader.ai.status.v1') ?? '';
 
@@ -126,6 +127,20 @@ describe('an open book', () => {
     expect(seen.marks).toBe(marks);
   });
 
+  it('keeps the same marks, and asks nothing, when only its series comes under a voice', async () => {
+    status = { ...NOTHING, made: 'a', voices: true };
+    await show({ playing: true });
+    const { marks } = seen;
+    expect(marks).not.toBeNull();
+    const times = get.mock.calls.length;
+    await show({ playing: true, series: 'saga', mates: ['b2'] });
+    expect(seen.marks).toBe(marks);
+    status = 'offline';
+    await show({ playing: true, series: 'the saga', mates: ['b2', 'b3'] });
+    expect(seen.marks).toBe(marks);
+    expect(get).toHaveBeenCalledTimes(times);
+  });
+
   it('keeps what is ready for offline, and not what was being done', async () => {
     status = { ...NOTHING, made: 'a', voices: true, now: [work('music', 'score', 1, 7)] };
     await show();
@@ -186,6 +201,22 @@ describe('an open book', () => {
     expect(seen.marks?.since).toBe(true);
     await after(60_000);
     expect(asks('voices')).toBe(2);
+  });
+
+  it('fetches marks kept without their people’s colours again, and only those', async () => {
+    const { loadVoiceMarks } = await import('./ai');
+    const kept = (marks: AiVoicesResponse) => localStorage.setItem('breader.ai.voices.v3', JSON.stringify({ b1: { at: 1, v: marks } }));
+    const answer = { ...VOICES, colors: [[0, 3]] };
+    get.mockResolvedValue(answer);
+    kept(VOICES);
+    expect(await loadVoiceMarks('b1', 'a', 'slow river', ['b2', 'b3'])).toEqual(answer);
+    expect(get.mock.calls).toEqual([['/v1/books/b1/voices?series=slow%20river&mates=b2,b3']]);
+    expect(await loadVoiceMarks('b1', 'a', 'slow river')).toEqual(answer);
+    expect(get).toHaveBeenCalledTimes(1);
+
+    kept(VOICES);
+    get.mockRejectedValue(new Error('offline'));
+    expect(await loadVoiceMarks('b1', 'a')).toEqual(VOICES);
   });
 
   it('asks for nothing more once it is closed', async () => {

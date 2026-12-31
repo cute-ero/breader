@@ -63,7 +63,7 @@ function dropName(panel: PanelName, canLight: boolean): string {
  * chapter and turns into controls under the pointer; the line below is a dot-matrix of the whole
  * book. Pages change with a hard wipe.
  */
-export function InstrumentChrome({ book, bookId, title, loc, chapters, current, settings, update, manga, panel, openPanel, canRemove, onBack, onRemove, onGo, onPick, body, narration, immersion, focus, note, search, sleep, revisit, two, music, letAi, aiProgress, transport, onScreenshot }: ChromeProps) {
+export function InstrumentChrome({ book, bookId, title, loc, chapters, current, settings, update, manga, panel, openPanel, canRemove, onBack, onRemove, onGo, onPick, body, narration, immersion, focus, note, search, sleep, revisit, two, marks, music, letAi, aiProgress, transport, onScreenshot }: ChromeProps) {
   const [head, setHead] = useState(false);
   const [foot, setFoot] = useState(false);
   const headRef = useRef<HTMLDivElement>(null);
@@ -228,7 +228,7 @@ export function InstrumentChrome({ book, bookId, title, loc, chapters, current, 
           toggle={toggle}
           ai={aiProgress}
           ask={ask}
-          speaker={round.cast === 'D' && castOn ? <SpeakerChip book={bookId} playing={!!narration?.playing} /> : null}
+          speaker={round.cast === 'D' && castOn ? <SpeakerChip book={bookId} marks={marks} playing={!!narration?.playing} /> : null}
         />
       )}
 
@@ -283,7 +283,7 @@ export function InstrumentChrome({ book, bookId, title, loc, chapters, current, 
               {panel === 'toc' ? (
                 <Contents book={book} title={title} loc={loc} canRemove={canRemove} onGo={(it) => { openPanel(null); onGo(it); }} onRemove={onRemove} search={finds} smallScreen={smallScreen} />
               ) : panel === 'voice' && (narration || immersion) ? (
-                <VoiceSheet playing={!!narration?.playing} onStart={narration?.read} onStop={narration?.stop} canLight={book.kind === 'flow'} two={two} music={music} onAi={letAi} ai={aiProgress} bookId={bookId} castReady={castReady} lang={narration?.voicesIn ?? null} byHand={narration?.byHand ?? null} onLanguage={narration?.changeLang} />
+                <VoiceSheet playing={!!narration?.playing} onStart={narration?.read} onStop={narration?.stop} canLight={book.kind === 'flow'} two={two} music={music} onAi={letAi} ai={aiProgress} bookId={bookId} marks={marks} castReady={castReady} lang={narration?.voicesIn ?? null} byHand={narration?.byHand ?? null} onLanguage={narration?.changeLang} />
               ) : panel === 'sleep' && sleep ? (
                 <SleepPanel asked={sleep.asked} chapters={chapters} playing={!!narration?.playing} onBack={sleep.back} onAwake={sleep.awake} />
               ) : panel === 'find' && finds ? (

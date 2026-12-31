@@ -148,6 +148,43 @@ describe('ai notes', () => {
     expect(JSON.stringify(later.body)).not.toContain('Tomas');
   });
 
+  it('gives each speaker a colour of their own with the voice marks, however far the reader is', async () => {
+    const { b, a, sha256 } = await reader();
+    await notes(sha256);
+    const colors = async () => (await b.get(`/v1/books/${a.id}/voices`)).body.colors;
+    const first = await colors();
+    expect(first).toHaveLength(3);
+    await readTo(b, a.id, mark(1, 9, 0.6));
+    expect(await colors()).toEqual(first);
+  });
+
+  it('gives colours whatever the series is called', async () => {
+    const { b, a, sha256 } = await reader();
+    await notes(sha256);
+    for (const series of ['%00', '%ED%A0%80', 'x'.repeat(5000), '']) {
+      const r = await b.get(`/v1/books/${a.id}/voices?series=${series}`);
+      expect(r.status).toBe(200);
+      expect(r.body.colors).toHaveLength(3);
+    }
+    const { rows } = await primary.pool.query<{ series: string }>('SELECT series FROM cast_colors WHERE book_id = $1', [a.id]);
+    expect(rows).toEqual([{ series: 'x'.repeat(300) }]);
+  });
+
+  it('gives a volume’s people their colours of the one before, opened before it was in the series', async () => {
+    const { b, a, sha256 } = await reader();
+    await notes(sha256);
+    const kept = (bookId: string) => primary.pool.query<{ colors: Record<string, number> }>('SELECT colors FROM cast_colors WHERE book_id = $1', [bookId]);
+    await b.get(`/v1/books/${a.id}/voices`);
+    // Given in another order, as if someone else said most in that one.
+    const [one, two, three] = Object.keys((await kept(a.id)).rows[0].colors);
+    await primary.pool.query('UPDATE cast_colors SET colors = $2 WHERE book_id = $1', [a.id, { [one]: 5, [two]: 4, [three]: 3 }]);
+    const next = book({ fileId: a.fileId });
+    await b.post('/v1/sync/push', push('b', { type: 'book.put', book: next }, { type: 'edit.put', bookId: next.id, edit: { ai: true } }));
+    const r = await b.get(`/v1/books/${next.id}/voices?series=saga&mates=no%00id,${a.id}`);
+    expect(r.status).toBe(200);
+    expect((await kept(next.id)).rows[0].colors).toEqual({ [one]: 5, [two]: 4, [three]: 3 });
+  });
+
   it('hands over the music as cues and numbered tracks, each track through a signed link', async () => {
     const { b, a, sha256 } = await reader();
     const music: AiFile['music'] = {

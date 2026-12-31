@@ -11,6 +11,7 @@ import type { Block, Found } from '../search';
 import type { Asleep } from '../sleep';
 import type { MangaControls } from '../Panels';
 import type { ReaderSettings } from '../settings';
+import type { Marks } from '../voice/two';
 
 /** `revisit` is the drop up from the bottom line; `recap` the window it opens (chrome/Revisit.tsx). */
 export type PanelName = 'toc' | 'look' | 'voice' | 'paras' | 'sleep' | 'find' | 'revisit' | 'recap' | 'keys';
@@ -111,6 +112,8 @@ export interface ChromeProps {
   revisit: { load: () => Promise<{ notes: RevisitResponse; offline: boolean }> } | null;
   /** 2 voices for this book: ready (an AI marked who says what), soon (its switch is on), or off. */
   two: 'ready' | 'soon' | 'off';
+  /** What the AI marked, once it's in: the voice sheet shows its people in their colours. */
+  marks: Marks | null;
   /** Background music for this book (music.ts): ready, soon (its switch is on), or off, as 2 voices is. */
   music: 'ready' | 'soon' | 'off';
   /** Turns the book's AI switch on or off from the reader, where 2 voices and the music ask for it. */

@@ -17,6 +17,7 @@ import type { AiProgress } from '../../ai/progress';
 import { useRound } from '../../design/round';
 import { castVoices, setCastOn, useCast } from '../voice/cast';
 import { choiceName } from '../voice/lang';
+import type { Marks } from '../voice/two';
 import { CastSection, OneVoice, TwoVoices, VoiceFaces } from './Cast';
 import { PAUSE, PLAY } from './icons';
 import { CloseDots, DotIcon } from './parts';
@@ -77,6 +78,8 @@ interface Props {
   /** How far the AI has got with this book (features/ai/progress.ts). */
   ai: AiProgress;
   bookId: string;
+  /** What the AI marked, once it's in: its people's colours are there. */
+  marks: Marks | null;
   /** Who's in the book is known, and who says each line: character voices can be had. */
   castReady: boolean;
   /** The book's language, where Phonon has voices for it and it's known (lang.ts). */
@@ -87,7 +90,7 @@ interface Props {
   onLanguage?: () => void;
 }
 
-export function VoiceSheet({ playing, onStart, onStop, canLight, two, music, onAi, ai, bookId, castReady, lang, byHand, onLanguage }: Props) {
+export function VoiceSheet({ playing, onStart, onStop, canLight, two, music, onAi, ai, bookId, marks, castReady, lang, byHand, onLanguage }: Props) {
   const prefs = useVoicePrefs();
   const round = useRound();
   const cast = useCast();
@@ -260,7 +263,7 @@ export function VoiceSheet({ playing, onStart, onStop, canLight, two, music, onA
               {faces}
             </TwoVoices>
           )}
-          {characters && <CastSection book={bookId} design={round.cast} playing={playing} engine={ENGINE} lang={shown}>{null}</CastSection>}
+          {characters && <CastSection book={bookId} marks={marks} design={round.cast} playing={playing} engine={ENGINE} lang={shown}>{null}</CastSection>}
           {/* A phone picks where it reads. Anything else: this device when it keeps up, else Breader's computer (able.ts). */}
           {phone && speech.allowed && <OnServer />}
         </Step>

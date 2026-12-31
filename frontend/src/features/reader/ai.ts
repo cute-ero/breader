@@ -1,4 +1,4 @@
-import type { AiCastResponse, AiStatus, AiVoicesResponse, RevisitResponse } from '@breader/shared/ai';
+import { SERIES_MATES, type AiCastResponse, type AiStatus, type AiVoicesResponse, type RevisitResponse } from '@breader/shared/ai';
 import type { AiMusicResponse } from '@breader/shared/music';
 import { flush } from '../../data/sync';
 import { api } from '../../lib/api';
@@ -119,12 +119,18 @@ export function loadTill<T extends { made: string }>(made: string, load: () => P
   };
 }
 
-/** 2 voices' marks for the book: kept here once fetched, and fetched again only when they change. */
-export async function loadVoiceMarks(bookId: string, made: string): Promise<AiVoicesResponse | null> {
+/**
+ * 2 voices' marks for the book: kept here once fetched, and fetched again only when they change, or
+ * while they don't say its people's colours. Those are the same through its `series`, as the app names
+ * it, and that its other books, `mates`, are in: opened before, they may not have been in it yet.
+ */
+export async function loadVoiceMarks(bookId: string, made: string, series?: string, mates: string[] = []): Promise<AiVoicesResponse | null> {
   const have = kept<AiVoicesResponse>(VOICES, bookId);
-  if (have?.made === made) return have;
+  if (have?.made === made && have.colors) return have;
+  let what = 'voices';
+  if (series) what += `?series=${encodeURIComponent(series)}&mates=${mates.slice(0, SERIES_MATES).join(',')}`;
   try {
-    const marks = await api.get<AiVoicesResponse>(path(bookId, 'voices'));
+    const marks = await api.get<AiVoicesResponse>(path(bookId, what));
     keep(VOICES, bookId, marks);
     return marks;
   } catch {

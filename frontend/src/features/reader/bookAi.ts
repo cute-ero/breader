@@ -41,8 +41,9 @@ export function useBookAi(bookId: string, on: boolean): BookAi {
 /**
  * The open book's 2 voices marks, once it has them. The music and the notes come after them, and make
  * the book's answer new: marks that are still the same stay the same object, so nothing is cut again.
+ * `series` and its other books, `mates`, are said as they're fetched (loadVoiceMarks).
  */
-export function useVoiceMarks(bookId: string, { status, since }: BookAi): Marks | null {
+export function useVoiceMarks(bookId: string, { status, since }: BookAi, series?: string, mates?: string[]): Marks | null {
   const [marks, setMarks] = useState<Marks | null>(null);
   const have = useRef('');
   useEffect(() => {
@@ -58,8 +59,8 @@ export function useVoiceMarks(bookId: string, { status, since }: BookAi): Marks 
       take(null, false);
       return;
     }
-    return loadTill(made, () => loadVoiceMarks(bookId, made), take);
-    // Whether they came since is asked only as they come.
+    return loadTill(made, () => loadVoiceMarks(bookId, made, series, mates), take);
+    // Whether they came since is asked only as they come. Put in a series meanwhile, the book keeps its colours.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId, status.voices, status.made]);
   return marks;

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import JSZip from 'jszip';
 
 /*
@@ -35,7 +36,10 @@ function chapterPage(chapter: number, paragraphs: number, opening: string) {
 ${body}</body></html>`;
 }
 
-/** `opening`: paragraphs of the test's own, before each chapter's. */
+/**
+ * `opening`: paragraphs of the test's own, before each chapter's. Each book has an id of its own: two the same
+ * file, made at the same moment, are one book to the server, and the second reader's AI switch comes on by itself.
+ */
 export async function makeEpub({ chapters = CHAPTERS, paragraphs = PARAGRAPHS, title = BOOK_TITLE, opening = '' } = {}): Promise<Buffer> {
   const numbers = Array.from({ length: chapters }, (_, i) => i + 1);
   const files = numbers.map((n) => `<item id="c${n}" href="c${n}.xhtml" media-type="application/xhtml+xml"/>`);
@@ -49,7 +53,7 @@ export async function makeEpub({ chapters = CHAPTERS, paragraphs = PARAGRAPHS, t
 <rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`);
   zip.file('book.opf', `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
-<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">breader-browser-tests</dc:identifier>
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">${randomUUID()}</dc:identifier>
 <dc:title>${title}</dc:title><dc:creator>A Writer</dc:creator><dc:language>en</dc:language></metadata>
 <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${files.join('')}</manifest>
 <spine>${order.join('')}</spine></package>`);

@@ -69,6 +69,24 @@ describe('moving a key library into an account', () => {
     expect(named.sort()).toEqual(Object.keys(LIBRARY_COLUMNS).sort());
   });
 
+  it('takes the colours given to a book’s people along, unless the account gave them some', async () => {
+    const { home, away, to, from, move } = await twoLibraries();
+    const [mine, theirs] = [book(), book()];
+    const sha = newSha();
+    mine.fileId = await file(to, sha);
+    theirs.fileId = await file(from, sha);
+    const alone = book();
+    await send(home, putBook(mine));
+    await send(away, putBook(theirs), putBook(alone));
+    const give = (lib: string, id: string, series: string | null, n: number) =>
+      q(`INSERT INTO cast_colors (library_id, book_id, series, colors) VALUES ($1, $2, $3, $4)`, [lib, id, series, { someone: n }]);
+    await give(from, alone.id, 'saga', 3);
+    await give(from, theirs.id, null, 4);
+    await move();
+    const rows = () => q('SELECT book_id, series, colors FROM cast_colors WHERE library_id = ANY($1) ORDER BY series NULLS LAST', [[from, to]]);
+    expect(await rows()).toEqual([{ book_id: alone.id, series: 'saga', colors: { someone: 3 } }, { book_id: mine.id, series: null, colors: { someone: 4 } }]);
+  });
+
   it('keeps the later place, the further mark, the most words and all the time read', async () => {
     const { home, away, to, from, move } = await twoLibraries();
     const b = book({ id: 'sample-both', title: 'Both' });
@@ -244,6 +262,43 @@ describe('moving a key library into an account', () => {
     const { settings } = await pull(home);
     expect(settings).toEqual({ size: 20, theme: 'dark', perBook: { [mine.id]: 'x' }, sharedLibraries: [{ token: token('lib-1'), n: 1 }, { token: token('lib-2') }, { token: token('lib-4'), n: 4 }] });
     expect(await q('SELECT 1 FROM library_settings WHERE library_id = $1', [from])).toEqual([]);
+  });
+
+  it('merges the voices and colours picked in a series or a book of both, person by person, the account’s first', async () => {
+    const { home, away, move } = await twoLibraries();
+    const url = `mangadex:${crypto.randomUUID()}:en`;
+    const [mine, theirs] = [seriesBook(url), seriesBook(url)];
+    await send(home, putBook(mine), {
+      type: 'settings.put',
+      prefs: {
+        castColors: { [mine.id]: { lead: 'moss' } },
+        castVoices: { 'series:saga': { lead: 'zoey' }, 'series:back': { round: 2 } },
+      },
+    });
+    await send(away, putBook(theirs), {
+      type: 'settings.put',
+      prefs: {
+        castColors: { [theirs.id]: { lead: 'clay', foe: 'sage' } },
+        castVoices: { 'series:saga': { lead: 'delia', foe: 'everly' }, 'series:back': { lead: 'delia', round: 1 } },
+      },
+    });
+    await move();
+    const { settings } = await pull(home);
+    expect(settings).toEqual({
+      castColors: { [mine.id]: { lead: 'moss', foe: 'sage' } },
+      castVoices: { 'series:saga': { lead: 'zoey', foe: 'everly' }, 'series:back': { round: 2 } },
+    });
+  });
+
+  it('merges the settings though the voices reshuffled in both are too long together', async () => {
+    const { home, away, move } = await twoLibraries();
+    const everyone = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`person-${i}`, 'everly']));
+    const reshuffled = (library: string) => Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`series:${library} ${i}`, everyone]));
+    await send(home, { type: 'settings.put', prefs: { size: 20, castVoices: reshuffled('home') } });
+    await send(away, putBook(seriesBook(`mangadex:${crypto.randomUUID()}:en`)), { type: 'settings.put', prefs: { theme: 'dark', castVoices: reshuffled('away') } });
+    await move();
+    const { settings } = await pull(home);
+    expect(settings).toMatchObject({ size: 20, theme: 'dark', castVoices: reshuffled('home') });
   });
 
   it('brings the sources added and turned off, as many as a library may have, one always on', async () => {

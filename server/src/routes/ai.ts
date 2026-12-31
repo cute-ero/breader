@@ -1,11 +1,13 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
-import { AiFirst, notesWritten, TRACK_ID, trackKey, type AiCastResponse, type AiEntry, type AiFile, type AiMusicResponse, type AiStatus, type AiVoicesResponse, type AiWork, type MarkerTask, type MusicLink, type RevisitResponse } from '@breader/shared';
+import { AiFirst, Id, notesWritten, SERIES_MATES, TRACK_ID, trackKey, type AiCastResponse, type AiEntry, type AiFile, type AiMusicResponse, type AiStatus, type AiVoicesResponse, type AiWork, type MarkerTask, type MusicLink, type RevisitResponse } from '@breader/shared';
 import type { AppEnv, Deps } from '../context.ts';
 import { lookUp, type Source } from '../db/reads.ts';
 import { castFor, cutAt, musicFor, revisitFor, voicesFor, type Paged } from '../lib/ai.ts';
 import { makeAiNow } from '../lib/ai-now.ts';
+import { castColorsOf } from '../lib/castColors.ts';
 import { Memo, MemoryStore } from '../lib/cache.ts';
+import { cleanText } from '../lib/cleanText.ts';
 import { ApiError, parse, readJson } from '../lib/errors.ts';
 import { requireLibrary } from '../lib/library.ts';
 
@@ -27,6 +29,12 @@ const none = () => new ApiError(404, 'not_found', 'There are no notes for this b
 const noMusic = () => new ApiError(404, 'not_found', 'There is no music for this book.');
 /** A part is kept by its version, so a new version is fetched anyway; this only lets unread ones go. */
 const KEPT = 7 * 86_400_000;
+/** A series' name is no longer than this, as a book's put says (protocol.ts). */
+const SERIES_CHARS = 300;
+/** The series the app has a book in, if it says one. */
+const seriesOf = (c: Context) => cleanText((c.req.query('series') ?? '').slice(0, SERIES_CHARS)) || undefined;
+/** The series' other books, by id. */
+const matesOf = (c: Context) => (c.req.query('mates') ?? '').split(',').slice(0, SERIES_MATES).filter((id) => Id.safeParse(id).success);
 
 /** A book an AI may read for this library, and how far into it the reader is. No version: it has no notes yet. */
 type Shelved = {
@@ -157,8 +165,9 @@ export function aiRoutes(deps: Deps) {
     const h = await held(c);
     if (!h) throw none();
     const [sections, voices] = await Promise.all([sectionsPart(h), voicesPart(h)]);
+    const colors = await castColorsOf(db, { libraryId: c.var.library.id, bookId: c.req.param('bookId'), series: seriesOf(c), mates: matesOf(c) }, voices);
     c.header('Cache-Control', 'private, no-store');
-    return c.json(voicesFor({ made: made(h), sections, voices }) satisfies AiVoicesResponse);
+    return c.json({ ...voicesFor({ made: made(h), sections, voices }), colors } satisfies AiVoicesResponse);
   });
 
   r.get('/books/:bookId/cast', async (c) => {

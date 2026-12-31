@@ -1,5 +1,6 @@
 import { and, eq, or, sql, type SQL } from 'drizzle-orm';
-import { KOKORO_PACK_BYTES, REMOTE_URL, type Mutation } from '@breader/shared';
+import { KOKORO_PACK_BYTES, REMOTE_URL, type Mutation, type Prefs } from '@breader/shared';
+import { withPrefs } from '@breader/shared/castPicks';
 import type { Db } from '../db/client.ts';
 import { blobs, libraryItems, librarySettings, readingStates, readingTime, voices, voiceUses } from '../db/schema.ts';
 import { ApiError } from '../lib/errors.ts';
@@ -368,10 +369,13 @@ export async function applyMutation(tx: Tx, libraryId: string, rev: number, m: M
     }
 
     case 'settings.put': {
+      // The push holds the library's row, so nobody else changes them meanwhile.
+      const [kept] = await tx.select({ prefs: librarySettings.prefs }).from(librarySettings).where(eq(librarySettings.libraryId, libraryId));
+      const prefs = withPrefs((kept?.prefs ?? {}) as Prefs, m.prefs);
       await tx
         .insert(librarySettings)
-        .values({ libraryId, prefs: m.prefs, rev })
-        .onConflictDoUpdate({ target: librarySettings.libraryId, set: { prefs: sql`${librarySettings.prefs} || excluded.prefs`, rev } });
+        .values({ libraryId, prefs, rev })
+        .onConflictDoUpdate({ target: librarySettings.libraryId, set: { prefs, rev } });
       if ('sharedLibraries' in m.prefs) forgetSaves();
       return;
     }

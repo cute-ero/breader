@@ -1,9 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AiCastResponse, AiGender } from '@breader/shared/ai';
+import { COLORS, ROUND, roundOf, SHUFFLED, VOICES } from '@breader/shared/castPicks';
 import type { BookColor } from '../../../data/colors';
+import { flush, serverAway } from '../../../data/sync';
 import { readLocal, writeLocal } from '../../../lib/store';
 import { keptCast, loadCast } from '../ai';
-import { readSetting, TWO_COLORS } from '../settings';
+import { readSetting, TWO_COLORS, writeSetting } from '../settings';
 import type { Lang } from '@breader/shared/voices';
 import { castVoicesIn, ENGINE, type Engine, type SamplePart, type VoiceInfo } from './catalog';
 import { playSample } from './speaker';
@@ -21,11 +23,13 @@ import type { Marks, Two } from './two';
  * nobody they haven't heard from yet, by the names they know them by.
  *
  * A voice picked by hand or reshuffled is kept for the series the book is in, as the library has
- * it, by the person's id across the series: so they sound the same in every one of its books.
+ * it, by the person's id across the series: so they sound the same in every one of its books. It's
+ * in the synced settings (shared/src/castPicks.ts), so it follows the reader to their other devices.
  *
- * The people with most to say so far get a colour each, for their face and their lines lit as
- * they're read; everyone else is lit in her colour or his. A colour picked by hand is kept as a
- * voice is, for the series.
+ * The people with most to say in the whole book get a colour each, for their face and their lines
+ * lit as they're read; everyone else is lit in her colour or his. The server gives them out, once,
+ * and the same through the series (server/src/lib/castColors.ts), with the voice marks, so they're
+ * the same on every device and as the reader reads on. A colour picked by hand is kept as a voice is.
  */
 
 /** A woman, a man, or neither (anyone's voice will do). */
@@ -55,12 +59,10 @@ export interface Character {
   voice: Partial<Record<Engine, string>> | null;
 }
 
-/** How many of the people with most to say get a colour of their own, unless one is picked for someone else. */
-export const COLORED = 8;
-
 /**
  * The colours they get, in the order they're handed out: book colours, the ones furthest apart
- * first. Graphite reads like the text, so it's left out.
+ * first. Graphite reads like the text, so it's left out. The server's numbers are places in this list
+ * (CAST_COLORS): a new colour goes before the last two, her first colour and his, and never moves another.
  */
 export const COLOR_ORDER: BookColor[] = ['ochre', 'teal', 'plum', 'clay', 'moss', 'lilac', 'sand', 'indigo', 'green', 'blush', 'sage', 'sky', 'rose'];
 
@@ -69,6 +71,15 @@ export const castable = (two: Record<Two, BookColor>) => COLOR_ORDER.filter((c) 
 
 /** Her colour and his, as the reader has them (Aa). */
 const twoNow = () => (readSetting('twoColors') as Record<Two, BookColor> | undefined) ?? TWO_COLORS;
+
+/** The colour someone was given. Where the reader made it hers or his since, the one she or he had before. */
+function givenColor(n: number, two: Record<Two, BookColor>): BookColor {
+  const color = COLOR_ORDER[n];
+  let before: BookColor[] = [];
+  if (color === two.F) before = [TWO_COLORS.F, TWO_COLORS.M];
+  else if (color === two.M) before = [TWO_COLORS.M, TWO_COLORS.F];
+  return before.find((c) => c !== two.F && c !== two.M) ?? color;
+}
 
 function charactersOf(r: AiCastResponse | null): Character[] | null {
   if (!r) return null;
@@ -103,20 +114,36 @@ export function useBookCast(book: string): BookCast {
   return { people, asking };
 }
 
+/** What's picked by hand, by series (or by the book's id, in none) and by character. */
+type Picks<T> = Record<string, Record<string, T>>;
+/** A book colour, or null for her colour or his. */
+type PickedColors = Picks<BookColor | null>;
+/** A voice's id, picked or from a reshuffle; and by ROUND and SHUFFLED (shared/src/castPicks.ts) a number. */
+type PickedVoices = Picks<string | number>;
+
 interface CastState {
-  /** Character voices picked over 1 voice or 2. */
+  /** Character voices picked over 1 voice or 2, on this device. */
   on: boolean;
-  /** Each series' voices picked by hand, by character: the voice's key in each model it was picked in. */
-  picks: Record<string, Record<string, Partial<Record<Engine, string>>>>;
-  /** Each series' voices from its last reshuffle, by character: the voice's key in each model. */
-  dealt: Record<string, Record<string, Record<Engine, string>>>;
-  /** How many times each series' voices were reshuffled, so the next one hands them out another way. */
-  seeds: Record<string, number>;
-  /** Each series' colours picked by hand, by character: a book colour, or null for her colour or his. */
-  colors: Record<string, Record<string, BookColor | null>>;
+  /** The colours and the voices picked by hand, from the synced settings. */
+  colors: PickedColors;
+  voices: PickedVoices;
   /** The series each book is in, as the library has it; a book in none keeps its picks to itself. */
   series: Record<string, string>;
+  /** The other books of each opened book's series, by id, as the library has them now. */
+  mates: Record<string, string[]>;
+  /** Who's in each opened book, by its voice marks, and the id of the voice the AI picked for them. */
+  ai: Record<string, Map<string, string | undefined>>;
 }
+
+/** What was picked here before it was synced: a voice by its key in each model, and in v3's first days by its key alone. */
+interface Old {
+  colors: PickedColors;
+  picks: Picks<OldVoice>;
+  /** The voices from the last reshuffle, and how many there were. */
+  dealt: Picks<OldVoice>;
+  seeds: Record<string, number>;
+}
+type OldVoice = string | Partial<Record<Engine, string>>;
 
 const KEY = 'breader.cast.v3';
 // v2 kept picks by book and by where someone was in its cast, v1 for the design round's pretend
@@ -125,19 +152,121 @@ const v2 = readLocal<Partial<CastState>>('breader.cast.v2', {});
 const v1 = readLocal<Partial<CastState>>('breader.cast.v1', {});
 let wasOn = v1.on ?? false;
 if (v2.on !== undefined) wasOn = v2.on;
-let state: CastState = { on: wasOn, picks: {}, dealt: {}, seeds: {}, colors: {}, series: {}, ...readLocal<Partial<CastState>>(KEY, {}) };
-// A pick was one voice, in whichever model it was picked; now it's one in each.
-for (const mine of Object.values(state.picks)) {
-  for (const [id, v] of Object.entries(mine as Record<string, unknown>)) {
-    if (typeof v === 'string') mine[id] = { [voiceEngine(v)]: v };
-  }
-}
+const kept = readLocal<Partial<CastState & Old>>(KEY, {});
+let state: CastState = { on: kept.on ?? wasOn, colors: {}, voices: {}, series: kept.series ?? {}, mates: {}, ai: {} };
 const subs = new Set<() => void>();
+
+/** The start of a voice's key ("phonon:everly"), before its id. */
+const MODEL = `${ENGINE}:`;
+const voiceId = (key: string) => key.slice(MODEL.length);
+
+const NO_OLD: Old = { colors: {}, picks: {}, dealt: {}, seeds: {} };
+/** The old picks as they were, kept until they're in the settings. */
+let old: Old = { colors: kept.colors ?? {}, picks: kept.picks ?? {}, dealt: kept.dealt ?? {}, seeds: kept.seeds ?? {} };
+/** And as they go there. */
+let oldColors = colorsBefore();
+let oldVoices = voicesBefore();
+
+/** Where a book in no series went by "book:" and its id, it goes by its id. */
+function bareScope(scope: string) {
+  return scope.replace(/^book:/, '');
+}
+
+function colorsBefore(): PickedColors {
+  return Object.fromEntries(Object.entries(old.colors).map(([scope, mine]) => [bareScope(scope), mine]));
+}
+
+function voicesBefore(): PickedVoices {
+  const out: PickedVoices = {};
+  for (const scope of new Set([...Object.keys(old.dealt), ...Object.keys(old.picks)])) {
+    const bare = bareScope(scope);
+    // Its series was reshuffled or put back since, so what was picked in the book alone is over.
+    if (old.seeds[`series:${state.series[bare]}`]) continue;
+    const mine: Record<string, string | number> = {};
+    // One picked by hand is over the reshuffle's.
+    for (const voices of [old.dealt[scope], old.picks[scope]]) {
+      for (const [id, voice] of Object.entries(voices ?? {})) {
+        const key = typeof voice === 'string' ? voice : voice[ENGINE];
+        if (key?.startsWith(MODEL)) mine[id] = voiceId(key);
+      }
+    }
+    if (Object.keys(old.dealt[scope] ?? {}).length > 0) mine[SHUFFLED] = old.seeds[scope] ?? 1;
+    if (Object.keys(mine).length > 0) out[bare] = mine;
+  }
+  return out;
+}
 
 function set(next: CastState) {
   state = next;
-  writeLocal(KEY, state);
+  // The picks are in the settings, and the books said each time one opens.
+  writeLocal(KEY, { on: state.on, series: state.series, ...old });
   subs.forEach((f) => f());
+}
+
+/** The picks in a synced setting, with the old ones here of anyone it doesn't have. */
+function withOld<T>(name: string, before: Picks<T>): Picks<T> {
+  const out = { ...(readSetting(name) as Picks<T> | undefined) };
+  for (const [scope, mine] of Object.entries(before)) {
+    // Started over since: the old ones don't come back.
+    if (roundOf(out[scope]) > 0) continue;
+    out[scope] = { ...mine, ...out[scope] };
+  }
+  return out;
+}
+
+const colorsNow = () => withOld(COLORS, oldColors);
+const voicesNow = () => withOld(VOICES, oldVoices);
+
+/** Takes the settings' picks. Kept nowhere else, or two tabs would write over each other for ever. */
+function loadPicks() {
+  state = { ...state, colors: colorsNow(), voices: voicesNow() };
+  subs.forEach((f) => f());
+}
+if (typeof window !== 'undefined') {
+  loadPicks();
+  window.addEventListener('breader:settings', loadPicks);
+  window.addEventListener('storage', loadPicks);
+}
+
+/** All the picks, with those picked apart from a book's series put in it, or null where there are none. */
+function withApart<T>(all: Picks<T>, book: string, oneEach: boolean): Picks<T> | null {
+  const scope = scopeOf(book, state);
+  const picked = pickedFor(all, book, state, oneEach);
+  if (Object.keys(picked).length === Object.keys(all[scope] ?? {}).length) return null;
+  return { ...all, [scope]: picked };
+}
+
+/** The settings to write so that a book's picks are where its whole series finds them, by name. */
+function unsettled(book: string): Array<[string, unknown]> {
+  const out: Array<[string, unknown]> = [];
+  const colors = colorsNow();
+  const colorsIn = withApart(colors, book, true);
+  if (colorsIn || Object.keys(oldColors).length > 0) out.push([COLORS, colorsIn ?? colors]);
+  const voices = voicesNow();
+  const voicesIn = withApart(voices, book, false);
+  if (voicesIn || Object.keys(oldVoices).length > 0) out.push([VOICES, voicesIn ?? voices]);
+  return out;
+}
+
+/**
+ * Puts what's picked by hand where every book of the open one's series, on every device, finds it:
+ * picks made here before they were synced, and ones made in a book before it was in the series.
+ * Sent only when there are any, once what other devices picked is in. The book's own stay too,
+ * should it leave the series, or the series go by another name.
+ */
+export async function settlePicks(book: string) {
+  if (unsettled(book).length === 0) return;
+  await flush();
+  if (serverAway()) return;
+  const due = unsettled(book);
+  // Another device did it meanwhile.
+  if (due.length === 0) return;
+  for (const [name, picks] of due) writeSetting(name, picks);
+  // Kept here without them.
+  old = NO_OLD;
+  oldColors = {};
+  oldVoices = {};
+  set(state);
 }
 
 export function useCast(): CastState {
@@ -155,92 +284,156 @@ export const setCastOn = (on: boolean) => set({ ...state, on });
 /** The picks as they are now, for the voice reading. */
 export const castNow = () => state;
 
-/** Where a book's picks are kept: its series, or the book itself. */
-function scopeOf(book: string, s: CastState = state) {
+/** Where a book's picks are kept: its series, or the book by its id. */
+function scopeOf(book: string, s: CastState) {
   const series = s.series[book];
   if (series) return `series:${series}`;
-  return `book:${book}`;
+  return book;
 }
 
-/** Puts a book in a series (seriesKey, gallery/series.ts), or none, for whose picks it shares. */
-export function castInSeries(book: string, series: string | null) {
+/** Puts a book in a series (seriesKey, gallery/series.ts) with its other books, or none, for whose picks it shares. */
+export function castInSeries(book: string, series: string | null, mates: string[] = []) {
+  // The other books are said each time it opens, so they're kept nowhere.
+  state = { ...state, mates: { ...state.mates, [book]: mates } };
   const now = state.series[book] ?? null;
-  if (now === series) return;
+  if (now === series) {
+    // Nothing to keep: written all the same, it would put this tab's picks over another's.
+    subs.forEach((f) => f());
+    return;
+  }
   const all = { ...state.series };
   if (series) all[book] = series;
   else delete all[book];
   set({ ...state, series: all });
 }
 
-/** What the voice reading starts the sentence again for: Characters on or off, and a change to the book's picks. */
+/** Takes who's in an open book and the AI's picks for them from its voice marks, for castSig. */
+export function castMarked(book: string, marks: Pick<Marks, 'picks' | 'ids'>) {
+  const ai = new Map<string, string | undefined>();
+  for (const [key, id] of marks.ids) ai.set(id, marks.picks.get(key)?.[ENGINE]);
+  state = { ...state, ai: { ...state.ai, [book]: ai } };
+  subs.forEach((f) => f());
+}
+
+/** A book and the others of its series, always in the same order. */
+function booksWith(book: string, s: CastState) {
+  return [book, ...(s.mates[book] ?? [])].filter((id) => id !== '').sort();
+}
+
+/**
+ * What's picked by hand for a book's people: its series' own, then what was picked in it or in
+ * another of its books before they were a series. They're taken in the same order in every book, so
+ * all of them have the same. `oneEach`: nothing goes to two people, as with colours.
+ */
+function pickedFor<T>(all: Picks<T>, book: string, s: CastState, oneEach: boolean): Record<string, T> {
+  const out = { ...all[scopeOf(book, s)] };
+  const taken = new Set(Object.values(out));
+  for (const alone of booksWith(book, s)) {
+    for (const [id, pick] of Object.entries(all[alone] ?? {})) {
+      // How many times the book's own were started over says nothing of the series'.
+      if (id in out || id === ROUND) continue;
+      if (oneEach && pick && taken.has(pick)) continue;
+      out[id] = pick;
+      taken.add(pick);
+    }
+  }
+  return out;
+}
+
+/** The voices picked by hand or by a reshuffle that a book's people have. */
+const voicesFor = (book: string, s: CastState) => pickedFor(s.voices, book, s, false);
+
+/**
+ * What the voice reading starts the sentence again for: Characters on or off, and another voice for
+ * someone in the book. Not a pick that changes nothing here: the AI's own, or for someone only in
+ * another book of the series.
+ */
 export function castSig(s: CastState, book: string) {
-  const scope = scopeOf(book, s);
-  return JSON.stringify([s.on, s.picks[scope] ?? {}, s.dealt[scope] ?? {}]);
+  const ai = s.ai[book];
+  const picked: Array<[string, string]> = [];
+  for (const [id, voice] of Object.entries(voicesFor(book, s))) {
+    // The round, and which reshuffle.
+    if (typeof voice === 'number') continue;
+    // Until the marks are in, every pick may be for someone here.
+    if (ai && !ai.has(id)) continue;
+    if (ai?.get(id) !== voice) picked.push([id, voice]);
+  }
+  return JSON.stringify([s.on, picked.sort()]);
 }
 
-/** The model a voice is of, by its key ("phonon:everly"). */
-function voiceEngine(voice: string) {
-  return voice.split(':')[0] as Engine;
-}
-
-/** Someone's voice picked by hand, in the model it's of, and the voices picked here with it. */
-function withPick(picks: Record<string, Partial<Record<Engine, string>>>, character: string, voice: string) {
-  return { ...picks, [character]: { ...picks[character], [voiceEngine(voice)]: voice } };
+/** Keeps what's picked by hand, for the book's series, in the synced settings. */
+function keepPicks<T>(name: string, all: Picks<T>, book: string, picked: Record<string, T>) {
+  const scope = scopeOf(book, state);
+  const { [scope]: mine, ...others } = all;
+  // Last: the first ones go should the settings get too long (fitting, shared/src/castPicks.ts).
+  writeSetting(name, { ...others, [scope]: { ...mine, ...picked } });
 }
 
 export function pickVoice(book: string, character: string, voice: string) {
-  const scope = scopeOf(book);
-  const mine = withPick(state.picks[scope] ?? {}, character, voice);
-  set({ ...state, picks: { ...state.picks, [scope]: mine } });
+  keepPicks(VOICES, voicesNow(), book, { [character]: voiceId(voice) });
 }
 
-/** Two people's voices, each to the other, in the model they're of. */
+/** Two people's voices, each to the other. */
 export function swapVoices(book: string, a: Cast, b: Cast) {
-  const scope = scopeOf(book);
-  const mine = withPick(withPick(state.picks[scope] ?? {}, a.c.id, b.v.key), b.c.id, a.v.key);
-  set({ ...state, picks: { ...state.picks, [scope]: mine } });
+  keepPicks(VOICES, voicesNow(), book, { [a.c.id]: voiceId(b.v.key), [b.c.id]: voiceId(a.v.key) });
 }
 
-/** Someone's own colour picked by hand, or null for her colour or his. */
-export function pickColor(book: string, character: string, color: BookColor | null) {
-  const scope = scopeOf(book);
-  const mine = { ...(state.colors[scope] ?? {}), [character]: color };
-  set({ ...state, colors: { ...state.colors, [scope]: mine } });
+/** Who's in a book and the colours they were given, from its voice marks. */
+type Given = Pick<Marks, 'ids' | 'colors'>;
+
+/**
+ * Someone's own colour picked by hand. Nobody met so far has it, but someone further on may: they
+ * get the one given up for it, or one nobody has.
+ */
+export function pickColor(book: string, given: Given, character: string, color: BookColor) {
+  const now = colorsOf(book, given);
+  const picked = { [character]: color };
+  for (const [id, theirs] of now) {
+    if (theirs !== color || id === character) continue;
+    const used = new Set(now.values());
+    picked[id] = now.get(character) ?? castable(twoNow()).find((c) => !used.has(c)) ?? color;
+  }
+  keepPicks(COLORS, colorsNow(), book, picked);
 }
 
 /** Two people's colours, each to the other. */
 export function swapColors(book: string, a: Cast, b: Cast) {
-  const scope = scopeOf(book);
-  const mine = { ...(state.colors[scope] ?? {}), [a.c.id]: b.color, [b.c.id]: a.color };
-  set({ ...state, colors: { ...state.colors, [scope]: mine } });
+  keepPicks(COLORS, colorsNow(), book, { [a.c.id]: b.color, [b.c.id]: a.color });
 }
 
 /**
  * Everyone's own colour by id, or null for her colour or his: picked by hand, in any book of the
- * series, or else handed out to the people with most to say, in turn. Two never share one: a
- * colour handed out that someone has picked goes to whoever it was for as the next one free.
+ * series, or else the one they were given. Someone whose colour is another's pick gets one nobody
+ * has. It goes by everyone in the book, met or not, so nobody's changes as others come in.
  */
-export function colorsOf(book: string, people: Character[], s: CastState = state, two = twoNow()): Map<string, BookColor | null> {
-  const can = castable(two);
-  const picked = s.colors[scopeOf(book, s)] ?? {};
+export function colorsOf(book: string, given: Given | null, s: CastState = state, two = twoNow()): Map<string, BookColor | null> {
   const out = new Map<string, BookColor | null>();
-  const taken = new Set<BookColor>();
-  for (const c of people) {
-    if (!(c.id in picked)) continue;
-    const mine = picked[c.id];
+  if (!given) return out;
+  const can = castable(two);
+  const picked = pickedFor(s.colors, book, s, true);
+  const everyone = new Set(given.ids.values());
+  const picks = new Set<BookColor>();
+  for (const id of everyone) {
+    const mine = picked[id];
     if (mine === null) {
-      out.set(c.id, null);
-    } else if (can.includes(mine) && !taken.has(mine)) {
-      out.set(c.id, mine);
-      taken.add(mine);
+      out.set(id, null);
+    } else if (can.includes(mine) && !picks.has(mine)) {
+      out.set(id, mine);
+      picks.add(mine);
     }
   }
-  for (const [i, c] of people.entries()) {
-    if (out.has(c.id)) continue;
+  const without: string[] = [];
+  for (const id of everyone) {
+    if (out.has(id)) continue;
+    const n = given.colors.get(id);
     let mine: BookColor | null = null;
-    if (i < COLORED) mine = can.slice(i).find((x) => !taken.has(x)) ?? can.find((x) => !taken.has(x)) ?? null;
-    if (mine) taken.add(mine);
-    out.set(c.id, mine);
+    if (n !== undefined) mine = givenColor(n, two);
+    if (mine && picks.has(mine)) without.push(id);
+    else out.set(id, mine);
+  }
+  for (const id of without) {
+    const used = new Set(out.values());
+    out.set(id, can.find((c) => !used.has(c)) ?? null);
   }
   return out;
 }
@@ -264,16 +457,38 @@ export function canSwapVoices(a: Cast, b: Cast) {
   return fits(a, b.v) && fits(b, a.v);
 }
 
-/** Each speaker's own colour by their key, for the people met so far who have one. */
-export function castColors(book: string): Map<number, BookColor> {
+/** Each speaker's own colour by their key, for those who have one. */
+export function castColors(book: string, given: Given): Map<number, BookColor> {
   const out = new Map<number, BookColor>();
-  const people = charactersOf(keptCast(book)) ?? [];
-  const colors = colorsOf(book, people);
-  for (const c of people) {
-    const mine = colors.get(c.id);
-    if (mine) out.set(c.key, mine);
+  const colors = colorsOf(book, given);
+  for (const [key, id] of given.ids) {
+    const mine = colors.get(id);
+    if (mine) out.set(key, mine);
   }
   return out;
+}
+
+/** Which reshuffle the voices of the book's series are from, since they last went back to the AI's picks, or 0. */
+const shuffledFor = (book: string, s: CastState) => Number(voicesFor(book, s)[SHUFFLED] ?? 0);
+
+/** The round the voices of a book's series start over with: a new one. */
+const nextRound = (book: string) => 1 + Math.max(roundOf(state.voices[scopeOf(book, state)]), shuffledFor(book, state));
+
+/**
+ * Starts the voices of a book's whole series over with these. What was picked before is over for
+ * good, also in each of its books from before they were a series, and on a device that comes back
+ * with it later: the round says so.
+ */
+function startOver(book: string, voices: Record<string, string | number>) {
+  const scope = scopeOf(book, state);
+  const all = voicesNow();
+  for (const alone of booksWith(book, state)) {
+    if (alone !== scope) all[alone] = { [ROUND]: 1 + roundOf(all[alone]) };
+  }
+  const round = nextRound(book);
+  // Last, as in keepPicks.
+  delete all[scope];
+  writeSetting(VOICES, { ...all, [scope]: { ...voices, [ROUND]: round } });
 }
 
 /**
@@ -282,90 +497,55 @@ export function castColors(book: string): Map<number, BookColor> {
  * kept for them in every book of the series, and everyone else back to the AI's picks.
  */
 export function reshuffle(book: string, people: Character[], lang: Lang) {
-  const scope = scopeOf(book);
-  const seed = (state.seeds[scope] ?? 0) + 1;
-  const dealt: Record<string, Record<Engine, string>> = {};
+  const shuffled = nextRound(book);
+  const dealt: Record<string, string> = {};
   const handed: Record<Kind, number> = { F: 0, M: 0, N: 0 };
   for (const c of people) {
     const fit = voicesOf(c.kind, ENGINE, lang);
-    const at = handed[c.kind] + seed;
+    const at = handed[c.kind] + shuffled;
     handed[c.kind] += 1;
-    dealt[c.id] = { [ENGINE]: fit[at % fit.length].key };
+    dealt[c.id] = voiceId(fit[at % fit.length].key);
   }
-  set({ ...state, picks: { ...state.picks, [scope]: {} }, dealt: { ...state.dealt, [scope]: dealt }, seeds: { ...state.seeds, [scope]: seed } });
+  startOver(book, { ...dealt, [SHUFFLED]: shuffled });
 }
 
 /** Whether the book's series was reshuffled since it last went back to the AI's picks. */
-export function reshuffled(book: string, s: CastState = state) {
-  const dealt = s.dealt[scopeOf(book, s)];
-  if (!dealt) return false;
-  return Object.keys(dealt).length > 0;
-}
+export const reshuffled = (book: string, s: CastState = state) => shuffledFor(book, s) > 0;
 
 /** Back to the AI's picks in every book of the series: no reshuffles, and nothing picked by hand. */
-export function aiPicks(book: string) {
-  const scope = scopeOf(book);
-  const picks = { ...state.picks };
-  delete picks[scope];
-  const dealt = { ...state.dealt };
-  delete dealt[scope];
-  set({ ...state, picks, dealt });
-}
+export const aiPicks = (book: string) => startOver(book, {});
 
 export interface Cast {
   c: Character;
   v: VoiceInfo;
-  /** Picked by hand, rather than handed out. */
-  picked: boolean;
-  /** Handed out by a reshuffle, here or in another book of the series. */
-  shuffled: boolean;
   /** Their own colour (colorsOf), or null for her colour or his. */
   color: BookColor | null;
 }
 
 /** One of `fit` by its key, if it's there. */
-const voiceIn = (fit: VoiceInfo[], key: string | undefined) => fit.find((v) => v.key === key);
+const voiceIn = (fit: VoiceInfo[], key: string) => fit.find((v) => v.key === key);
 
 /**
  * Who reads whom in a book, in a model: picked by hand, or reshuffled, in any book of the series,
  * or else the AI's pick, or, in a book marked before the AI picked voices, handed out by line
  * count, so the people with most to say get the first voices. Two share a voice only once the
- * women's or the men's run out.
+ * women's or the men's run out. `given`: their colours, where they're shown.
  */
-export function castOf(book: string, people: Character[], engine: Engine, lang: Lang, s: CastState = state): Cast[] {
-  const scope = scopeOf(book, s);
-  const seed = s.seeds[scope] ?? 0;
-  const picks = s.picks[scope] ?? {};
-  const dealt = s.dealt[scope] ?? {};
-  const colors = colorsOf(book, people, s);
+export function castOf(book: string, people: Character[], given: Given | null, engine: Engine, lang: Lang, s: CastState = state): Cast[] {
+  const picked = voicesFor(book, s);
+  const shuffled = shuffledFor(book, s);
+  const colors = colorsOf(book, given, s);
   const handed: Record<Kind, number> = { F: 0, M: 0, N: 0 };
   const out: Cast[] = [];
   for (const c of people) {
     const fit = voicesOf(c.kind, engine, lang);
-    const color = colors.get(c.id) ?? null;
-    const own = voiceIn(fit, picks[c.id]?.[engine]);
-    if (own) {
-      out.push({ c, v: own, picked: true, shuffled: false, color });
-      continue;
+    let v = voiceIn(fit, `${engine}:${picked[c.id]}`);
+    if (!v && c.voice) v = voiceIn(fit, `${engine}:${c.voice[engine]}`);
+    if (!v) {
+      v = fit[(handed[c.kind] + shuffled) % fit.length];
+      handed[c.kind] += 1;
     }
-    const mine = dealt[c.id];
-    if (mine) {
-      const again = voiceIn(fit, mine[engine]);
-      if (again) {
-        out.push({ c, v: again, picked: false, shuffled: true, color });
-        continue;
-      }
-    }
-    if (c.voice) {
-      const ai = voiceIn(fit, `${engine}:${c.voice[engine]}`);
-      if (ai) {
-        out.push({ c, v: ai, picked: false, shuffled: false, color });
-        continue;
-      }
-    }
-    const at = (handed[c.kind] + seed) % fit.length;
-    handed[c.kind] += 1;
-    out.push({ c, v: fit[at], picked: false, shuffled: false, color });
+    out.push({ c, v, color: colors.get(c.id) ?? null });
   }
   return out;
 }
@@ -380,20 +560,16 @@ export function castVoices(book: string, engine: Engine, marks: Pick<Marks, 'pic
   const out = new Map<number, VoiceInfo>();
   if (marks) {
     const all = voicesOf('N', engine, lang);
-    const scope = scopeOf(book);
-    const picks = state.picks[scope] ?? {};
-    const dealt = state.dealt[scope] ?? {};
+    const picked = voicesFor(book, state);
     for (const [key, id] of marks.ids) {
-      let v = voiceIn(all, picks[id]?.[engine]);
-      const mine = dealt[id];
-      if (!v && mine) v = voiceIn(all, mine[engine]);
+      let v = voiceIn(all, `${engine}:${picked[id]}`);
       const ai = marks.picks.get(key);
       if (!v && ai) v = voiceIn(all, `${engine}:${ai[engine]}`);
       if (v) out.set(key, v);
     }
   }
   const people = charactersOf(keptCast(book)) ?? [];
-  for (const x of castOf(book, people, engine, lang)) out.set(x.c.key, x.v);
+  for (const x of castOf(book, people, null, engine, lang)) out.set(x.c.key, x.v);
   return out;
 }
 

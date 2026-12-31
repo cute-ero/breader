@@ -30,6 +30,7 @@ import {
   type Character,
 } from '../voice/cast';
 import { stopSample } from '../voice/speaker';
+import type { Marks } from '../voice/two';
 import { BACK, PLAY, STOP } from './icons';
 import { CloseDots, DotIcon, Typed } from './parts';
 import './cast.css';
@@ -108,23 +109,23 @@ function HearButton({ playing, name, onClick }: { playing: boolean; name: string
 }
 
 /** Character voices, from the model picked, in the book's language: who's spoken up to where the reader is. `children`: the model toggle. */
-export function CastSection({ book, design, playing, engine, lang, children }: { book: string; design: CastDesign; playing: boolean; engine: Engine; lang: Lang; children: Elements }) {
+export function CastSection({ book, marks, design, playing, engine, lang, children }: { book: string; marks: Marks | null; design: CastDesign; playing: boolean; engine: Engine; lang: Lang; children: Elements }) {
   const state = useCast();
   const { people, asking } = useBookCast(book);
   let body: ReactNode;
-  if (!people && asking) {
+  if (!marks || (!people && asking)) {
     body = <p className="cs-say">Looking…</p>;
   } else if (!people) {
     body = <p className="cs-say">Offline.</p>;
   } else if (!people.length) {
     body = null;
   } else {
-    const cast = castOf(book, people, engine, lang, state);
+    const cast = castOf(book, people, marks, engine, lang, state);
     // Back to the AI's picks, once reshuffled, where the AI picked voices.
     const voiced = people.some((c) => c.voice !== null);
     body = (
       <>
-        {design === 'A' && <Auto book={book} cast={cast} lang={lang} canGoBack={reshuffled(book, state) && voiced} />}
+        {design === 'A' && <Auto book={book} marks={marks} cast={cast} lang={lang} canGoBack={reshuffled(book, state) && voiced} />}
         {design === 'B' && <List book={book} cast={cast} engine={engine} />}
         {design === 'C' && <Board book={book} cast={cast} engine={engine} />}
         {design === 'D' && <Speaking cast={cast} playing={playing} />}
@@ -177,7 +178,7 @@ const ROW = 5;
  * shuffled. A tap on someone opens their card under their row; a tap on someone else while it's
  * open shows theirs in it instead.
  */
-function Auto({ book, cast, lang, canGoBack }: { book: string; cast: Cast[]; lang: Lang; canGoBack: boolean }) {
+function Auto({ book, marks, cast, lang, canGoBack }: { book: string; marks: Marks; cast: Cast[]; lang: Lang; canGoBack: boolean }) {
   const { on, hear } = useHear();
   const [open, setOpen] = useState<string | null>(null);
   const people = cast.map((x) => x.c);
@@ -208,7 +209,7 @@ function Auto({ book, cast, lang, canGoBack }: { book: string; cast: Cast[]; lan
   ));
   if (shown) {
     const end = Math.min(cast.length, (Math.floor(at / ROW) + 1) * ROW);
-    faces.splice(end, 0, <Card key="card" book={book} who={cast[at]} cast={cast} on={on} hear={hear} onClose={() => setOpen(null)} />);
+    faces.splice(end, 0, <Card key="card" book={book} marks={marks} who={cast[at]} cast={cast} on={on} hear={hear} onClose={() => setOpen(null)} />);
   }
   return (
     <Faces again="Reshuffle the voices" onAgain={() => reshuffle(book, people, lang)} back={canGoBack ? { label: 'Back to the AI’s picks', run: () => aiPicks(book) } : undefined}>
@@ -221,8 +222,9 @@ function Auto({ book, cast, lang, canGoBack }: { book: string; cast: Cast[]; lan
  * Someone's card: their voice and their colour, each to swap with someone else's or to change for
  * one nobody here has. Voices swap only where each fits the other: a woman's for a woman's, say.
  */
-function Card({ book, who, cast, on, hear, onClose }: {
+function Card({ book, marks, who, cast, on, hear, onClose }: {
   book: string;
+  marks: Marks;
   who: Cast;
   cast: Cast[];
   on: string | null;
@@ -322,7 +324,7 @@ function Card({ book, who, cast, on, hear, onClose }: {
           {colorsFree.length > 0 ? (
             <div className="cs-swatches">
               {colorsFree.map((c) => (
-                <button key={c} type="button" className="cs-swatch" style={{ '--k': `var(--bc-${c})` } as CSSProperties} onClick={() => pickColor(book, who.c.id, c)} aria-label={`Light ${name} in ${colorName(c)}`} title={colorName(c)} />
+                <button key={c} type="button" className="cs-swatch" style={{ '--k': `var(--bc-${c})` } as CSSProperties} onClick={() => pickColor(book, marks, who.c.id, c)} aria-label={`Light ${name} in ${colorName(c)}`} title={colorName(c)} />
               ))}
             </div>
           ) : (
@@ -535,12 +537,12 @@ function Speaking({ cast, playing }: { cast: Cast[]; playing: boolean }) {
 }
 
 /** D, on the play row: who's speaking, while the voice reads with character voices. */
-export function SpeakerChip({ book, playing }: { book: string; playing: boolean }) {
+export function SpeakerChip({ book, marks, playing }: { book: string; marks: Marks | null; playing: boolean }) {
   const state = useCast();
   const { people } = useBookCast(book);
   const now = useSpeaking(people ?? [], playing);
   if (!playing || !now) return null;
-  const color = colorsOf(book, people ?? [], state).get(now.id) ?? null;
+  const color = colorsOf(book, marks, state).get(now.id) ?? null;
   return (
     <span className="cs-speaker" aria-live="polite">
       <Face c={now} color={color} size="s" />

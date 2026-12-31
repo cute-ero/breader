@@ -38,6 +38,8 @@ export const KEPT: Record<string, Kept> = {
   language_asks: 'primary',
   feedback: 'primary',
   ai_first: 'primary',
+  // Given once: given again, people would change colour.
+  cast_colors: 'primary',
   news_seen: 'primary',
   // What the owner decided.
   extensions: 'primary',

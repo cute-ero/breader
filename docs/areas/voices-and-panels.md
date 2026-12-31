@@ -65,6 +65,44 @@ How many cores it gets: [servers.md](servers.md).
 
 The voices of the AI's cast are picked by the marker: [ai-marker.md](ai-marker.md).
 
+## The cast's colours
+
+- The 8 people with most to say in the whole book (never up to the reader's mark, or they'd swap as others overtake
+  them) get a colour each, for their face and their lines; everyone else is lit in hers or his (`COLORED`,
+  `CAST_COLORS`, `shared/src/ai.ts`).
+- The server gives them out once a library and keeps them (`cast_colors`, `server/src/lib/castColors.ts`): a later
+  volume, new marks or another device never changes one. A book takes the colours its series has; the app names the
+  series and its other books by id (`?series=`, `&mates=`), as it may be guessed from the title, or known only once a
+  second volume is in, after the first was read. Someone new gets one nobody in the series has, else one
+  nobody in the book has, else none.
+- They come with the voice marks (`colors` on `GET /v1/books/:id/voices`), by key like the voices picked, no names. Marks
+  kept without them are fetched again (`loadVoiceMarks`, `reader/ai.ts`); till then, or offline, the app counts the lines
+  itself (`byLines`, `voice/two.ts`).
+- A number is a place in `COLOR_ORDER` (`voice/cast.ts`): never move one. Made hers or his in Aa, a colour's owner gets
+  the one she or he had before.
+- Colours picked by hand win over the given ones: kept as voices are, below.
+
+## Picked by hand
+
+- Colours and voices picked by hand, swapped or reshuffled are kept by series, or by the book's id in none, in two
+  synced settings, `castColors` and `castVoices` (`shared/src/castPicks.ts`, `reader/voice/cast.ts`), so they follow the
+  reader to their other devices. Whether Characters is on stays on the device.
+- Ones picked in a book before it was in the series go to the series for all its books once a sync is in, and so do
+  ones from before they were synced (`breader.cast.v3`; `settlePicks`). Till then its books have them all the same
+  (`pickedFor`), taken in one order, so every volume gives a person the same.
+- Voices are kept as an id for each person, a reshuffle's too: a list of voices that changes with a new version then
+  changes nobody. About 2.7 KB for 100 people.
+- A reshuffle and Back to the AI's picks start a series' voices over (`startOver`): its `round` goes up, and each of its
+  books' own does too. The server keeps the higher round (`withPrefs`), so a device that comes back with older picks
+  never brings them back.
+- A device sends all its settings with any change, so with the same round, and for colours always, both devices' picks
+  are kept, person by person, the last sent first (`withPicks`). A key library moving into an account's joins the same
+  way, the account's first (`moveLibrary.ts`).
+- The server refuses settings over 32 KB whole, so picks go when they'd be longer, a series at a time (`fitting`, on
+  both sides): voices first, as a reshuffle picks one for everyone, then colours. The series picked in last goes last.
+- The sentence being read starts again only when someone in the book gets another voice (`castSig`), not as a series
+  comes with the same ones.
+
 ## A book's language
 
 - A book reads in its own language's voices: the `ai-langs` job (`server/src/jobs/langs.ts`) tells it from a few

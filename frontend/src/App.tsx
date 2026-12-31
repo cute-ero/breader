@@ -1456,6 +1456,15 @@ export default function App() {
     }
     return undefined;
   }, [shownId, everything]);
+  /** The series' other books. */
+  const shownMates = useMemo(() => {
+    const ids: string[] = [];
+    if (!shownSeries) return ids;
+    for (const b of [...everything.mine, ...everything.shelf]) {
+      if (b.id !== shownId && b.series && seriesKey(b.series) === shownSeries) ids.push(b.id);
+    }
+    return ids;
+  }, [shownId, shownSeries, everything]);
   const books = useMemo(() => {
     if (shownTab === 'shelf') return items.shelf;
     if (shownTab === 'mine') return items.mine;
@@ -2147,6 +2156,7 @@ export default function App() {
             ai={!!lib.edits[shown.id]?.ai}
             onAi={(on) => on && void editBook(shown.id, { ai: true })}
             series={shownSeries}
+            mates={shownMates}
             // A series opened a few chapters at a time, with the next few added as it's read on.
             onBook={(grown) => setLoaded((l) => (l && l.id === shown.id ? { id: l.id, book: grown } : l))}
           />

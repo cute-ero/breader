@@ -77,6 +77,10 @@ export interface ReaderSettings {
   mangaPages?: 1 | 2;
   /** 2 voices: the colour her lines light in, and his (book colours, data/colors.ts). */
   twoColors?: { F: BookColor; M: BookColor };
+  /** Character voices: the colours picked by hand, by series and by person (voice/cast.ts). */
+  castColors?: Record<string, Record<string, BookColor | null>>;
+  /** And the voices, with how many times they were started over (shared/src/castPicks.ts). */
+  castVoices?: Record<string, Record<string, string | number>>;
   /** Which of the changes below (loadSettings) these have been through. */
   v?: number;
 }
