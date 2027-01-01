@@ -1,3 +1,4 @@
+import { withoutTimes } from '@breader/shared/prefs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /*
@@ -25,11 +26,20 @@ async function load(start: Record<string, string> = {}) {
   vi.stubGlobal('indexedDB', undefined);
   const keys = await import('./bindings.ts');
   const keymap = await import('../reader/keymap.ts');
-  const kept = () => JSON.parse(ls.getItem(KEY) ?? 'null');
-  return { ...keys, ...keymap, kept };
+  const all = () => JSON.parse(ls.getItem(KEY) ?? 'null');
+  /** The keys alone; `times` says when each was changed. */
+  const kept = () => {
+    if (all() === null) return null;
+    return withoutTimes(all());
+  };
+  const times = () => all()?.at;
+  return { ...keys, ...keymap, all, kept, times };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const press = (key: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) =>
   ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods }) as KeyboardEvent;
@@ -204,7 +214,7 @@ describe('kept on this device', () => {
     first.setKey('mute', -1, 'n');
     first.removeKey('smaller', 0);
     expect(first.kept()).toEqual({ mute: ['m', 'n'], smaller: [] });
-    const again = await load({ [KEY]: JSON.stringify(first.kept()) });
+    const again = await load({ [KEY]: JSON.stringify(first.all()) });
     expect(again.readBindings().mute).toEqual(['m', 'n']);
     expect(again.readBindings().smaller).toEqual([]);
     expect(again.readBindings().toggle).toEqual([' ', 'k']);
@@ -239,6 +249,26 @@ describe('kept on this device', () => {
     expect(k.kept()).toEqual({});
   });
 
+  it('keeps when each action was changed, one put back to its own keys too', async () => {
+    const now = vi.spyOn(Date, 'now');
+    now.mockReturnValue(1000);
+    const k = await load();
+    k.setKey('mute', -1, 'n');
+    now.mockReturnValue(2000);
+    k.removeKey('smaller', 0);
+    expect(k.times()).toEqual({ mute: 1000, smaller: 2000 });
+    now.mockReturnValue(3000);
+    k.resetKeys('mute');
+    expect(k.kept()).toEqual({ smaller: [] });
+    expect(k.times()).toEqual({ mute: 3000, smaller: 2000 });
+    // One that changes nothing is no change.
+    now.mockReturnValue(4000);
+    k.resetKeys('mute');
+    expect(k.times()).toEqual({ mute: 3000, smaller: 2000 });
+    k.resetAllKeys();
+    expect(k.times()).toEqual({ mute: 3000, smaller: 4000 });
+  });
+
   it('leaves out what isn’t an action, a changeable one, or a list of keys', async () => {
     const raw = { mute: ['n', 7, '', 'n', null], nope: ['x'], back: ['q'], full: 'f', toggle: [] };
     const { readBindings } = await load({ [KEY]: JSON.stringify(raw) });
@@ -255,6 +285,28 @@ describe('kept on this device', () => {
       const { readBindings, defaults } = await load({ [KEY]: bad });
       expect(readBindings()).toEqual(defaults());
     }
+  });
+});
+
+describe('withoutClashes', () => {
+  it('leaves a key two actions have with the one changed last', async () => {
+    const { defaults, withoutClashes } = await load();
+    const b = { ...defaults(), mute: ['m', 'n'], full: ['f', 'n'] };
+    const muteLast = withoutClashes(b, { mute: 2, full: 1 });
+    expect([muteLast.mute, muteLast.full]).toEqual([['m', 'n'], ['f']]);
+    const fullLast = withoutClashes(b, { mute: 1, full: 2 });
+    expect([fullLast.mute, fullLast.full]).toEqual([['m'], ['f', 'n']]);
+  });
+
+  it('counts an action never changed as the oldest', async () => {
+    const { defaults, withoutClashes } = await load();
+    const b = withoutClashes({ ...defaults(), mute: ['f'] }, { mute: 1 });
+    expect([b.mute, b.full]).toEqual([['f'], []]);
+  });
+
+  it('leaves the defaults, and keys that may be shared, as they are', async () => {
+    const { defaults, withoutClashes } = await load();
+    expect(withoutClashes(defaults(), {})).toEqual(defaults());
   });
 });
 

@@ -51,7 +51,10 @@ language and script.
   changed ones, kept through Log out).
 - Logged in, the shortcuts are the account's (`account_keys`, `routes/keys.ts`, `features/keys/account.ts`): a login
   takes the account's, or gives it the device's when it has none; each change goes up (one not sent yet is marked with
-  its account; keys for actions an older app lacks go back as they came).
+  its account).
+- The newest change of each action wins on every device: its time is kept beside it, as the settings keep theirs
+  (`stamped`, `withPrefs`, `shared/src/prefs.ts`), and the server answers a change with them all. A key two devices gave
+  to two actions stays with the one changed last (`withoutClashes`).
 - A key another action has where both work is refused (`holdersOf`); Reset leaves such a key where it is.
 - Page keys share with reading aloud, and with a book's actions only the arrows, Space and the like (`PAGE_OWN`).
 - A combo is Shift, Alt or Mod held with one key; Mod is Cmd on a Mac, Ctrl elsewhere; Shift and a letter no action

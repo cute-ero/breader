@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import type { KeysTimes } from '@breader/shared/keys';
+import { AT, stamped } from '@breader/shared/prefs';
 import { readLocal, writeLocal } from '../../lib/store';
 import { KEYS_STORE } from './store';
 
@@ -11,7 +13,8 @@ import { KEYS_STORE } from './store';
  * A key is kept as a combo: Mod (Cmd or Ctrl), Alt and Shift first, then the key as the browser
  * names it, lower case for a letter (`Mod+f`, `Shift+ `, `ArrowLeft`, `?`). Shift is part of a
  * symbol's own key (`?`, `<`, `+`), so it's only written for letters and named keys.
- * Only the actions the reader changed are kept; the rest follow their defaults.
+ * Only the actions the reader changed are kept, each with the time it was (shared prefs.ts); the
+ * rest follow their defaults.
  */
 
 export type ShortcutId =
@@ -267,6 +270,8 @@ export function actionIn(b: Bindings, combo: string, groups: GroupId[]): Shortcu
 
 /* Kept on this device */
 
+/** The actions changed, with their keys, and when each was changed: one with a time alone is back to its own keys. */
+type Kept = Partial<Bindings> & { [AT]: KeysTimes };
 
 /** What was kept, over the defaults: anything not an action or not a list of keys is left out. */
 export function parseKept(raw: unknown): Bindings {
@@ -280,31 +285,64 @@ export function parseKept(raw: unknown): Bindings {
   return b;
 }
 
-function toKeep(b: Bindings): Partial<Bindings> {
+/** When each action was changed, as kept: in the actions' own order, and only those this build has. */
+function timesIn(raw: unknown): KeysTimes {
+  const times: KeysTimes = {};
+  const at = (raw as { [AT]?: KeysTimes } | null)?.[AT] ?? {};
+  for (const s of SHORTCUTS) {
+    if (typeof at[s.id] === 'number') times[s.id] = at[s.id];
+  }
+  return times;
+}
+
+function toKeep(b: Bindings, times: KeysTimes): Kept {
   const kept: Partial<Bindings> = {};
   for (const s of SHORTCUTS) {
     if (isChanged(b, s.id)) kept[s.id] = b[s.id];
   }
-  return kept;
+  return { ...kept, [AT]: times };
 }
 
-let bindings = parseKept(readLocal<unknown>(KEYS_STORE, null));
+/**
+ * Two devices may each have given one key to another action. It stays with the one changed last,
+ * as it would had the reader done both on one device; the other loses it.
+ */
+export function withoutClashes(b: Bindings, times: KeysTimes): Bindings {
+  const timeOf = (id: ShortcutId) => times[id] ?? 0;
+  const newestFirst = SHORTCUTS.map((s) => s.id).sort((x, y) => timeOf(y) - timeOf(x));
+  const next = { ...b };
+  for (const id of newestFirst) next[id] = [];
+  for (const id of newestFirst) next[id] = b[id].filter((combo) => holdersOf(next, id, combo).length === 0);
+  return next;
+}
+
+const keptHere = readLocal<unknown>(KEYS_STORE, null);
+let bindings = parseKept(keptHere);
+let times = timesIn(keptHere);
 const subs = new Set<() => void>();
 /** Told of each change, and whether it was made in this tab (watchBindings). */
 const watchers = new Set<(here: boolean) => void>();
 
-function put(next: Bindings) {
+function put(next: Bindings, at: KeysTimes) {
   bindings = next;
-  writeLocal(KEYS_STORE, toKeep(next));
+  times = at;
+  writeLocal(KEYS_STORE, toKeep(next, at));
   subs.forEach((f) => f());
   watchers.forEach((f) => f(true));
+}
+
+/** The reader's own change: each action it changes is timed now. */
+function change(next: Bindings) {
+  put(next, timesIn(stamped(toKeep(bindings, times), toKeep(next, times))));
 }
 
 // Changed in another tab: this one follows.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (e.key !== KEYS_STORE) return;
-    bindings = parseKept(readLocal<unknown>(KEYS_STORE, null));
+    const kept = readLocal<unknown>(KEYS_STORE, null);
+    bindings = parseKept(kept);
+    times = timesIn(kept);
     subs.forEach((f) => f());
     watchers.forEach((f) => f(false));
   });
@@ -324,45 +362,39 @@ export function watchBindings(f: (here: boolean) => void) {
 }
 
 /** What this device keeps, as the account keeps it too (account.ts). */
-export const keptNow = () => toKeep(bindings);
-/** What another device kept, in the same shape and order as keptNow gives. */
-export const keptAs = (raw: unknown) => toKeep(parseKept(raw));
-/** The account's entries for actions this build doesn't have: an older app keeps them as they are. */
-export function othersOf(raw: unknown): Record<string, string[]> {
-  const others: Record<string, string[]> = {};
-  if (!raw || typeof raw !== 'object') return others;
-  for (const [id, keys] of Object.entries(raw as Record<string, unknown>)) {
-    if (BY_ID.has(id as ShortcutId) || !Array.isArray(keys)) continue;
-    others[id] = keys.filter((k): k is string => typeof k === 'string' && k.length > 0);
-  }
-  return others;
+export const keptNow = () => toKeep(bindings, times);
+/** What the account keeps, in the same shape and order as keptNow gives. */
+export function keptAs(raw: unknown): Kept {
+  const at = timesIn(raw);
+  return toKeep(withoutClashes(parseKept(raw), at), at);
 }
 /** Takes the account's shortcuts in place of this device's. */
 export function takeKept(raw: unknown) {
-  put(parseKept(raw));
+  const kept = keptAs(raw);
+  put(parseKept(kept), kept[AT]);
 }
 
 /** Gives an action a key, unless other actions have it (see holdersOf): then it names them and changes nothing. */
 export function setKey(id: ShortcutId, at: number, combo: string): ShortcutId[] {
   const holders = holdersOf(bindings, id, combo);
   if (holders.length) return holders;
-  put(assign(bindings, id, at, combo));
+  change(assign(bindings, id, at, combo));
   return [];
 }
 
 export function removeKey(id: ShortcutId, at: number) {
-  put(removeAt(bindings, id, at));
+  change(removeAt(bindings, id, at));
 }
 
 /** Puts an action's own keys back (see resetOne); says which stayed with other actions. */
 export function resetKeys(id: ShortcutId): Held[] {
   const { next, held } = resetOne(bindings, id);
-  put(next);
+  change(next);
   return held;
 }
 
 export function resetAllKeys() {
-  put(defaults());
+  change(defaults());
 }
 
 /** Shift and a letter, as the letter alone; null for any other combo. */

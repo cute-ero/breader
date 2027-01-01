@@ -1,7 +1,8 @@
 import type { KeysAnswer } from '@breader/shared/keys';
+import { AT, withoutTimes } from '@breader/shared/prefs';
 import { api } from '../../lib/api';
 import { readLocal, writeLocal } from '../../lib/store';
-import { keptAs, keptNow, othersOf, takeKept, watchBindings } from './bindings';
+import { keptAs, keptNow, takeKept, watchBindings } from './bindings';
 
 /*
  * A logged-in reader's keyboard shortcuts follow their account (server routes/keys.ts), never a
@@ -11,21 +12,14 @@ import { keptAs, keptNow, othersOf, takeKept, watchBindings } from './bindings';
  *   logging in, the account has none    this device's go up, if it changed any
  *   a change while logged in            goes up at once; offline, when the app is back
  *
- * A change not sent yet is marked on the device with its account, so a reload sends it instead of
- * taking the account's older ones, and another account never gets it.
- * The account's keys for actions this build doesn't have (saved by a newer app) go back up as they
- * came with each change, so an older app never wipes them.
+ * The server keeps the newest change of each action, whichever device made it, and answers with
+ * them all. A change not sent yet is marked on the device with its account, so a reload sends it
+ * before taking the account's, and another account never gets it.
  */
 
 const UNSENT = 'breader.keys.unsent.v1';
-const OTHERS = 'breader.keys.others.v1';
 /** Asked again when the app comes back into view, at most this often. */
 const ASK_EVERY = 60_000;
-
-interface Others {
-  for: string;
-  keys: Record<string, string[]>;
-}
 
 /** The logged-in account's email; null while logged out. */
 let who: string | null = null;
@@ -43,11 +37,11 @@ function unsentFor(account: string | null) {
   return readLocal<unknown>(UNSENT, null) === account;
 }
 
-/** The account's keys for actions this build doesn't have, as last heard. */
-function othersFor(account: string): Record<string, string[]> {
-  const kept = readLocal<Others | null>(OTHERS, null);
-  if (!kept || kept.for !== account) return {};
-  return kept.keys;
+/** Takes what the account has, if this device's differ. */
+function take({ keys, at }: KeysAnswer) {
+  const theirs = { ...keys, [AT]: at };
+  known = json(keptAs(theirs));
+  if (json(keptNow()) !== known) takeKept(theirs);
 }
 
 /** Sends this device's shortcuts to the account; one at a time, the latest last. */
@@ -60,11 +54,13 @@ async function send() {
   const to = who;
   sending = true;
   try {
-    const kept = keptNow();
-    await api.post<KeysAnswer>('/v1/account/keys', { keys: { ...othersFor(to), ...kept } });
-    if (who === to) {
-      known = json(kept);
-      if (json(keptNow()) === known) writeLocal(UNSENT, null);
+    const sent = keptNow();
+    const { [AT]: at, ...keys } = sent;
+    const answer = await api.post<KeysAnswer>('/v1/account/keys', { keys, at });
+    // Changed again meanwhile: that goes up next, and its answer is taken.
+    if (who === to && json(keptNow()) === json(sent)) {
+      writeLocal(UNSENT, null);
+      take(answer);
     }
   } catch {
     // Offline or logged out: sent when the app is back (watchers below).
@@ -94,13 +90,11 @@ async function ask() {
   }
   // Logged out or into another account meanwhile, or changed here meanwhile: this device's are the newer.
   if (who !== account || unsentFor(account)) return;
-  writeLocal(OTHERS, { for: account, keys: othersOf(answer.keys) });
-  if (answer.keys === null) {
-    if (Object.keys(keptNow()).length > 0) await send();
+  if (answer.keys !== null) {
+    take(answer);
     return;
   }
-  known = json(keptAs(answer.keys));
-  if (json(keptNow()) !== known) takeKept(answer.keys);
+  if (Object.keys(withoutTimes(keptNow())).length > 0) await send();
 }
 
 /** Logged in (App.tsx): the shortcuts follow this account from now on. */

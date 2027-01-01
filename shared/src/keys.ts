@@ -10,10 +10,16 @@ export const KeysKept = z
   .refine((k) => JSON.stringify(k).length <= PREFS_CHARS, 'Shortcuts are too large');
 export type KeysKept = z.infer<typeof KeysKept>;
 
-export const KeysSave = z.strictObject({ keys: KeysKept });
+/** When each action's keys were last changed, as the settings keep theirs (prefs.ts). One with no keys kept is back to its own. */
+export const KeysTimes = z.record(z.string().min(1), z.number().int().nonnegative());
+export type KeysTimes = z.infer<typeof KeysTimes>;
+
+/** An app from before times were kept sends none. */
+export const KeysSave = z.strictObject({ keys: KeysKept, at: KeysTimes.optional() });
 export type KeysSave = z.infer<typeof KeysSave>;
 
 /** `keys` is null while the account has none saved yet. */
 export interface KeysAnswer {
   keys: KeysKept | null;
+  at?: KeysTimes;
 }

@@ -588,8 +588,9 @@ export const users = pgTable('users', {
 });
 
 /**
- * A logged-in reader's keyboard shortcuts, only the ones they changed (shared KeysKept), so they
- * follow the account to every device. Never a library's: a library's key can be shared. Fed.
+ * A logged-in reader's keyboard shortcuts, only the ones they changed (shared KeysKept) with their
+ * times under `at` (shared prefs.ts), so they follow the account to every device. Never a library's:
+ * a library's key can be shared. Fed.
  */
 export const accountKeys = pgTable('account_keys', {
   userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
