@@ -107,6 +107,17 @@ describe('what a list is sent', () => {
   });
 });
 
+/** Sites that know nothing of any series. */
+const KNOWS_NOTHING: IdHands = {
+  mangadexLinks: async () => [],
+  mangadexOf: async () => null,
+  mangadexNamed: async () => [],
+  findByName: async () => [],
+  malIdOf: async () => null,
+  anilistIdOf: async () => null,
+  chaptersOut: async () => 0,
+};
+
 describe('finding a series’ ids', () => {
   it('reads the id in a link to either site', () => {
     expect(idIn('https://anilist.co/manga/30002/Berserk', 'anilist')).toBe(30002);
@@ -132,7 +143,21 @@ describe('finding a series’ ids', () => {
       },
       async findByName(title) {
         asked.push(`name:${title}`);
+        return [];
+      },
+      async mangadexOf() {
         return null;
+      },
+      async mangadexNamed(title) {
+        asked.push(`md-name:${title}`);
+        return [];
+      },
+      async anilistIdOf(id) {
+        asked.push(`al:${id}`);
+        return null;
+      },
+      async chaptersOut() {
+        return 0;
       },
       async malIdOf(id) {
         asked.push(`mal:${id}`);
@@ -153,10 +178,97 @@ describe('finding a series’ ids', () => {
     expect(h.asked).toEqual([]);
   });
 
+  it('takes them from its MangaDex page though it’s read from another site first', async () => {
+    const md = randomUUID();
+    const pages: string[] = [];
+    const h = hands({
+      async mangadexLinks(id) {
+        pages.push(id);
+        return [{ site: 'al', url: 'https://anilist.co/manga/7' }, { site: 'mal', url: 'https://myanimelist.net/manga/70' }] as never;
+      },
+    });
+    expect(await idsOf(`sw:1:abc#official|sw:1:def|mangadex:${md}`, 'Seven', h)).toEqual({ anilist: 7, mal: 70 });
+    expect(pages).toEqual([md]);
+    expect(h.asked).toEqual([]);
+  });
+
+  it('takes them from the MangaDex page it was found on too, though no copy is read there', async () => {
+    const h = hands({
+      async mangadexOf(url) {
+        if (url !== 'sw:1:abc#official|sw:2:def') return null;
+        return 'there';
+      },
+      async mangadexLinks(id) {
+        expect(id).toBe('there');
+        return [{ site: 'al', url: 'https://anilist.co/manga/7' }, { site: 'mal', url: 'https://myanimelist.net/manga/70' }] as never;
+      },
+    });
+    expect(await idsOf('sw:1:abc#official|sw:2:def', 'Seven', h)).toEqual({ anilist: 7, mal: 70 });
+  });
+
+  it('takes one from the other, whichever its page or an import names', async () => {
+    const h = hands({
+      async mangadexLinks() {
+        return [{ site: 'mal', url: 'https://myanimelist.net/manga/70' }] as never;
+      },
+      async anilistIdOf(mal) {
+        if (mal !== 70) return null;
+        return 7;
+      },
+    });
+    const md = `mangadex:${randomUUID()}`;
+    expect(await idsOf(md, 'Seven', h)).toEqual({ anilist: 7, mal: 70 });
+    expect(await idsOf('sw:1:abc', 'Seven', h, { anilist: null, mal: 70 })).toEqual({ anilist: 7, mal: 70 });
+    expect(await idsOf('sw:1:abc', 'Seven', h, { anilist: 8, mal: null })).toEqual({ anilist: 8, mal: 1008 });
+    // Each known already is never changed for another.
+    expect(await idsOf(md, 'Seven', hands({ ...h, malIdOf: async () => null }), { anilist: 8, mal: null })).toEqual({ anilist: 8, mal: 70 });
+  });
+
+  it('finds one spelt another way by its main title, its whole name still the same', async () => {
+    const kaguya = 'Kaguya-sama wa Kokurasetai: Tensai-tachi no Ren’ai Zunousen';
+    const h = hands({
+      async findByName(title) {
+        if (title !== 'Kaguya-sama wa Kokurasetai') return [];
+        return [{ id: 126244, names: ['Kaguya-sama wa Kokurasetai Darkness'] }, { id: 86635, names: ['Kaguya-sama: Love is War', 'Kaguya-sama wa Kokurasetai: Tensaitachi no Renai Zunousen'] }];
+      },
+    });
+    expect(await idsOf('sw:1:abc', kaguya, h)).toEqual({ anilist: 86635, mal: 87635 });
+    expect(await idsOf('sw:1:abc', 'Kaguya-sama wa Kokurasetai: Official Guide', h)).toEqual({ anilist: null, mal: null });
+  });
+
+  it('goes by MangaDex’s series of the same name last, which knows more names', async () => {
+    const h = hands({
+      async mangadexNamed() {
+        return [
+          { names: ['Yotsuba Guide'], links: [{ site: 'al', url: 'https://anilist.co/manga/1' }] },
+          { names: ['Yotsuba to!', 'Yotsuba&!'], links: [{ site: 'al', url: 'https://anilist.co/manga/30104' }] },
+        ] as never;
+      },
+    });
+    expect(await idsOf('sw:1:abc', 'Yotsuba&!', h)).toEqual({ anilist: 30104, mal: 31104 });
+    expect(h.asked).toContain('name:Yotsuba&!');
+  });
+
+  it('goes by its name when MangaDex took its page away, and never guesses while MangaDex is away', async () => {
+    let status: 404 | 503 = 404;
+    const h = hands({
+      async mangadexLinks() {
+        throw new ApiError(status, 'mangadex', 'No.');
+      },
+      async findByName() {
+        return [{ id: 9, names: ['Nine Lives'] }];
+      },
+    });
+    const url = `sw:1:abc|mangadex:${randomUUID()}:en`;
+    expect(await idsOf(url, 'Nine Lives', h)).toEqual({ anilist: 9, mal: 1009 });
+    status = 503;
+    await expect(idsOf(url, 'Nine Lives', h)).rejects.toThrow('No.');
+  });
+
   it('else goes by AniList’s series of the same name, and asks it for the MyAnimeList id', async () => {
     const h = hands({
       async findByName() {
-        return { id: 9, names: ['Nine Lives'] };
+        return [{ id: 9, names: ['Nine Lives'] }];
       },
     });
     expect(await idsOf(`mangadex:${randomUUID()}:en`, 'Nine Lives', h)).toEqual({ anilist: 9, mal: 1009 });
@@ -1198,11 +1310,12 @@ describe('keeping the lists where the reader is', () => {
     );
     await r.b.post('/v1/trackers/series', { series: [{ bookId: imported.id, anilist: malOf, mal: null, sure: true, listed: imported.title }] });
     const hands: IdHands = {
+      ...KNOWS_NOTHING,
       async mangadexLinks() {
         return [{ site: 'mal', url: `https://myanimelist.net/manga/${malOf + 7}` }] as never;
       },
       async findByName() {
-        return null;
+        return [];
       },
       async malIdOf(id) {
         return id + 1;
@@ -1216,6 +1329,111 @@ describe('keeping the lists where the reader is', () => {
     const sent = r.mal.saved.filter((x) => x.access === `access-m-${r.libraryId}`).map((x) => [x.id, x.progress]);
     expect(sent).toContainEqual([malOf + 7, 2]);
     expect(sent).toContainEqual([malOf + 1, 3]);
+  });
+
+  it('sends a finished series once its page is found: looked for again when Sync now is asked', async () => {
+    const r = await reader();
+    const code = randomUUID();
+    await connect(r.b, 'anilist', code);
+    const md = randomUUID();
+    const s = { ...series(), url: `sw:1:abc#official|mangadex:${md}` };
+    const anilistId = Math.floor(Math.random() * 1e8);
+    await r.b.post(
+      '/v1/sync/push',
+      push(r.libraryId, { type: 'book.put', book: s }, { type: 'edit.put', bookId: s.id, edit: { status: 'completed' } }, prefs({ sync: true, auto: true, all: true }), readTo(s.id, 281, 1)),
+    );
+    let known = false;
+    let looks = 0;
+    const hands: IdHands = {
+      ...KNOWS_NOTHING,
+      async mangadexLinks(id) {
+        if (id !== md) return [];
+        looks += 1;
+        if (!known) return [];
+        return [{ site: 'al', url: `https://anilist.co/manga/${anilistId}` }] as never;
+      },
+      async findByName() {
+        return [];
+      },
+      async malIdOf() {
+        return null;
+      },
+    };
+    // Other tests' libraries may take the run's finds first.
+    for (let i = 0; i < 20 && looks === 0; i += 1) await run(r, hands);
+    known = true;
+    await run(r, hands);
+    // Found nowhere: left a week, as long as nobody asks.
+    expect(looks).toBe(1);
+    const saved = () => r.anilist.saved.filter((x) => x.access === `access-${code}`).map((x) => [x.id, x.progress, x.status]);
+    expect(saved()).toEqual([]);
+    expect((await r.b.post('/v1/trackers/sync-now')).status).toBe(200);
+    for (let i = 0; i < 20 && saved().length === 0; i += 1) await run(r, hands);
+    expect(saved()).toEqual([[anilistId, 281, 'completed']]);
+    expect(looks).toBe(2);
+  });
+
+  it('sends every chapter of a series marked finished: the list’s count, or what’s out where it has none', async () => {
+    const r = await syncing({ sync: true, auto: true, all: true }, 4);
+    const ask = async (edit: object, of: number | null, out: () => Promise<number>) => {
+      await primary.pool.query(`UPDATE tracker_series SET sent = '{}' WHERE library_id = $1`, [r.libraryId]);
+      r.anilist.saved.length = 0;
+      r.anilist.lists.clear();
+      r.anilist.chapters.clear();
+      if (of !== null) r.anilist.chapters.set(r.anilistId, of);
+      await r.b.post('/v1/sync/push', push(r.libraryId, { type: 'edit.put', bookId: r.s.id, edit }));
+      await run(r, { ...KNOWS_NOTHING, chaptersOut: out });
+      return r.anilist.saved.filter((x) => x.id === r.anilistId).map((x) => [x.progress, x.status]);
+    };
+    await r.b.post('/v1/trackers/series', { series: [{ bookId: r.s.id, anilist: r.anilistId, mal: null, sure: true, listed: r.s.title }] });
+    const never = async () => { throw new Error('asked the site'); };
+    expect(await ask({ status: 'completed' }, 281, never)).toEqual([[281, 'completed']]);
+    expect(await ask({ status: 'completed' }, null, async () => 120)).toEqual([[120, 'completed']]);
+    // Gone from its sites: as far as it was read. Away: later.
+    expect(await ask({ status: 'completed' }, null, async () => { throw new ApiError(404, 'manga_not_found', 'No.'); })).toEqual([[3, 'completed']]);
+    expect(await ask({ status: 'completed' }, null, async () => { throw new ApiError(503, 'manga_unreachable', 'No.'); })).toEqual([]);
+    // Only being read, it's what was read.
+    expect(await ask({ status: 'reading' }, 281, never)).toEqual([[3, 'reading']]);
+  });
+
+  it('leaves a reread the list has going when it was finished here before, till it’s finished here again', async () => {
+    const r = await syncing({ sync: true, auto: true, all: true }, 4);
+    await r.b.post('/v1/trackers/series', { series: [{ bookId: r.s.id, anilist: r.anilistId, mal: null, sure: true, listed: r.s.title }] });
+    r.anilist.chapters.set(r.anilistId, 20);
+    const finish = (status: string) => r.b.post('/v1/sync/push', push(r.libraryId, { type: 'edit.put', bookId: r.s.id, edit: { status } }));
+    await finish('completed');
+    await run(r);
+    const sent = () => r.anilist.saved.filter((x) => x.id === r.anilistId);
+    expect(sent().map((x) => [x.progress, x.status])).toEqual([[20, 'completed']]);
+    const [{ access }] = sent();
+    r.anilist.lists.get(access)!.set(r.anilistId, { progress: 5, status: 'reading', rereading: true });
+    // Looked at afresh, as a new login or the migration has it.
+    await primary.pool.query(`UPDATE tracker_series SET sent = '{}' WHERE library_id = $1`, [r.libraryId]);
+    await run(r);
+    expect(sent()).toHaveLength(1);
+    await finish('reading');
+    await run(r);
+    await finish('completed');
+    await run(r);
+    expect(sent().map((x) => [x.progress, x.status])).toEqual([[20, 'completed'], [20, 'completed']]);
+  });
+
+  it('leaves one found by name alone to the reader’s check, though a list’s id is missing', async () => {
+    const r = await syncing({ sync: true, auto: true, all: true });
+    await connect(r.b, 'mal', `m-${r.libraryId}`);
+    await r.b.post('/v1/trackers/series', { series: [{ bookId: r.s.id, anilist: r.anilistId, mal: null, sure: false, listed: 'Another' }] });
+    const asked: number[] = [];
+    const hands: IdHands = {
+      ...KNOWS_NOTHING,
+      async malIdOf(id) {
+        asked.push(id);
+        return id + 1;
+      },
+    };
+    for (let i = 0; i < 3; i += 1) await run(r, hands);
+    expect(asked).not.toContain(r.anilistId);
+    const { rows } = await primary.pool.query('SELECT sure, mal_id, sent FROM tracker_series WHERE library_id = $1', [r.libraryId]);
+    expect(rows).toEqual([{ sure: false, mal_id: null, sent: {} }]);
   });
 
   it('leaves out a series not known yet to be 18+ or not, until Sync 18+ is on', async () => {
@@ -1290,12 +1508,13 @@ describe('keeping the lists where the reader is', () => {
     const mine = new Set(many.map((b) => b.title));
     let next = Math.floor(Math.random() * 1e8);
     const hands: IdHands = {
+      ...KNOWS_NOTHING,
       async mangadexLinks() {
         return [];
       },
       async findByName(title) {
         next += 1;
-        return { id: next, names: [title] };
+        return [{ id: next, names: [title] }];
       },
       async malIdOf(id) {
         asked.set(String(id), (asked.get(String(id)) ?? 0) + 1);
@@ -1323,11 +1542,12 @@ describe('keeping the lists where the reader is', () => {
     await r.b.post('/v1/trackers/series', { series: [{ bookId: r.s.id, anilist: r.anilistId, mal: null, sure: true, listed: r.s.title }] });
     const asked: number[] = [];
     const hands: IdHands = {
+      ...KNOWS_NOTHING,
       async mangadexLinks() {
         return [];
       },
       async findByName() {
-        return null;
+        return [];
       },
       async malIdOf(id) {
         asked.push(id);
@@ -1690,14 +1910,15 @@ describe('a series that can’t be looked up', () => {
     const tried = new Map<string, number>();
     const goodId = Math.floor(Math.random() * 1e8);
     const hands: IdHands = {
+      ...KNOWS_NOTHING,
       async mangadexLinks() {
         return [];
       },
       async findByName(title) {
         tried.set(title, (tried.get(title) ?? 0) + 1);
         if (refused.has(title)) throw new Error('refused');
-        if (title === good.title) return { id: goodId, names: [title] };
-        return null;
+        if (title === good.title) return [{ id: goodId, names: [title] }];
+        return [];
       },
       async malIdOf() {
         return null;
@@ -1732,11 +1953,12 @@ describe('a series that can’t be looked up', () => {
     let answer: Error = new Error('odd');
     let looks = 0;
     const hands: IdHands = {
+      ...KNOWS_NOTHING,
       async mangadexLinks() {
         return [];
       },
       async findByName(title) {
-        if (title !== s.title) return null;
+        if (title !== s.title) return [];
         looks += 1;
         throw answer;
       },
@@ -1789,11 +2011,12 @@ describe('a series that can’t be looked up', () => {
       ],
     });
     const hands: IdHands = {
+      ...KNOWS_NOTHING,
       async mangadexLinks() {
         return [];
       },
       async findByName() {
-        return null;
+        return [];
       },
       async malIdOf(id) {
         if (badIds.has(id)) throw new Error('refused');

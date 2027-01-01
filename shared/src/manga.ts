@@ -247,6 +247,13 @@ export function personKey(name: string): string {
   return parts.sort().join(' ');
 }
 
+/** A title without its subtitle: "Frieren" of "Frieren: Beyond Journey's End"; null for one with none. */
+export function mainTitle(title: string): string | null {
+  const cut = SUBTITLE.exec(title);
+  if (!cut || cut.index === 0) return null;
+  return title.slice(0, cut.index);
+}
+
 /** Every name a series goes by, keyed, and who made it; its edition as its first name says. */
 export function namesOf(titles: string[], people: string[] = []): SeriesNames {
   const keys: string[] = [];
@@ -254,9 +261,9 @@ export function namesOf(titles: string[], people: string[] = []): SeriesNames {
   for (const t of titles) {
     const { key } = seriesName(t);
     if (key && !keys.includes(key)) keys.push(key);
-    const cut = SUBTITLE.exec(t);
-    if (!cut || cut.index === 0) continue;
-    const stem = seriesName(t.slice(0, cut.index)).key;
+    const main = mainTitle(t);
+    if (main === null) continue;
+    const stem = seriesName(main).key;
     if (stem.length >= SHORT_STEM && stem !== key && !stems.includes(stem)) stems.push(stem);
   }
   const who: string[] = [];

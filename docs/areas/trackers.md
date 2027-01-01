@@ -60,6 +60,15 @@ In progress.
   `edit_track`).
 - `trackers/run.ts` (every minute, the ThinkPad or `TRACKER_SYNC`) writes each series' chapters and status (`plan.ts`,
   never lowers a list) by its ids in `tracker_series` (from the import, else `ids.ts`).
+- No series is left out for how it's read: `ids.ts` looks for its lists' ids the surest way first. AniList knows one by
+  the other; the series' MangaDex page links to both, wherever it is among its copies (the one read first is often
+  another site's) or its places kept (`placesOf`); then AniList's series of the same whole name, by its title or its
+  main title alone ("Kaguya-sama wa Kokurasetai", as AniList's search misses "Tensai-tachi" for "Tensaitachi"), then
+  MangaDex's (`named`, `manga/mangadex.ts`). Found on no list, or missing on one that's connected, it's looked for again
+  each week, or when Sync now is asked.
+- A series marked finished is sent whole, whatever chapter it was read to (`chaptersFor`, `run.ts`): the list's own
+  count, or the last chapter out where the list has none. A reread the list has going stays, when nothing was sent to
+  this login since (`readAgainThere`).
 - Sync now looks at every series once, over as many runs as a site's pace takes (each series' `sent` says the ask it
   was looked at for, `asked`).
 - A series a site fails for rests, 2 minutes doubling to an hour, so the others get their turn, and holds up Sync now

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { MangaSeries, SourceSeries } from '@breader/shared';
 import { adultOf, markAdult } from '../src/jobs/adult.ts';
+import { ApiError } from '../src/lib/errors.ts';
 import { book, browser, primary, push, registered } from './helpers.ts';
 
 type Reader = Awaited<ReturnType<typeof registered>>['b'];
@@ -177,6 +178,27 @@ describe('18+ manga', () => {
     const soon = fakeManga(new Set([md]));
     await markAll(soon);
     expect(soon.asked).not.toContain(md);
+  });
+
+  it('goes by the next copy while the site of the one read first is away', async () => {
+    const [first, next] = [randomUUID(), randomUUID()];
+    const url = `mangadex:${first}:en|mangadex:${next}:en`;
+    expect(await adultOf(fakeManga(new Set([next]), new Set([first])), url)).toBe(true);
+    expect(await adultOf(fakeManga(new Set([next])), url)).toBe(false);
+    await expect(adultOf(fakeManga(new Set(), new Set([first, next])), url)).rejects.toThrow();
+  });
+
+  it('fails as gone only when every copy is: one that’s away may answer later', async () => {
+    const url = `mangadex:${randomUUID()}:en|sw:1:abc`;
+    const gone = new ApiError(404, 'manga_not_found', 'No.');
+    const away = new ApiError(503, 'manga_unreachable', 'No.');
+    const failing = (first: Error, next: Error) => ({
+      series: async () => { throw first; },
+      sourceSeries: async () => { throw next; },
+    });
+    await expect(adultOf(failing(gone, away), url)).rejects.toBe(away);
+    await expect(adultOf(failing(away, gone), url)).rejects.toBe(away);
+    await expect(adultOf(failing(gone, gone), url)).rejects.toBe(gone);
   });
 
   it('tells nothing of a url that isn’t a series', async () => {

@@ -189,6 +189,7 @@ describe('the daily prefetch', () => {
         }
         return lots[q.next ?? ''];
       }),
+      named: vi.fn(async () => []),
       series: vi.fn(async (id: string) => { asked.push(`series ${id}`); return {} as never; }),
       sourceSeries: vi.fn(async (id: string) => { asked.push(`series ${id}`); return {} as never; }),
       chapters: vi.fn(async (id: string) => { asked.push(`chapters ${id}`); return {} as never; }),

@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { filledIn, numberOf, pickChapters, placeChapter, withoutGoneCopies, type MangaChapter } from '@breader/shared';
+import { ApiError } from '../lib/errors.ts';
 import { log } from '../log.ts';
 import type { Cloud, CloudSeries, CloudTurn } from './cloud.ts';
 import type { Manga } from './index.ts';
@@ -74,6 +75,27 @@ export function copyOf(url: string): Copy | null {
   if (md) return { kind: 'mangadex', series: md[1], lang: md[2] ?? 'en', group: groupOf(md[3]) };
   const source = /^(sw:[\w:-]{1,1000})(?:#(.+))?$/.exec(url);
   if (source) return { kind: 'source', id: source[1], group: groupOf(source[2]) };
+  return null;
+}
+
+/**
+ * What a series' copies say of it: the one read first, or the next while that one's site is away or
+ * took it down. Null when it has none. When none answers, it fails as one that may answer later does,
+ * and as gone (404) only when every one is.
+ */
+export async function askCopies<T>(url: string, ask: (copy: Copy) => Promise<T>): Promise<T | null> {
+  let failure: unknown = null;
+  for (const place of withoutGoneCopies(url).split('|')) {
+    const copy = copyOf(place);
+    if (!copy) continue;
+    try {
+      return await ask(copy);
+    } catch (err) {
+      const goneToo = err instanceof ApiError && err.status === 404;
+      if (failure === null || !goneToo) failure = err;
+    }
+  }
+  if (failure !== null) throw failure;
   return null;
 }
 

@@ -139,6 +139,8 @@ export interface MangaDex {
   /** Where a search looks in MangaDex. */
   place(w: Wanted): Place;
   series(id: string, adult: boolean): Promise<MangaSeries>;
+  /** Its closest series for a title, 18+ ones too: every name each goes by, and its links. */
+  named(title: string): Promise<Array<{ names: string[]; links: MangaLink[] }>>;
   chapters(id: string, lang: string): Promise<MangaChapters>;
   /** Page n of a chapter (from 0), or its data-saver copy. quiet: not counted as read (disk.ts). */
   page(chapterId: string, n: number, saver: boolean, quiet?: boolean): Promise<Picture>;
@@ -753,6 +755,13 @@ export function makeMangaDex(opts: MangaDexOptions): MangaDex {
   return {
     place(w) {
       return { key: 'md', name: 'MangaDex', lot: (at) => search(w, Number(at)) };
+    },
+
+    async named(title) {
+      const q = askable(title);
+      if (!q) return [];
+      const listed = await list({ q, field: 'relevance', adult: true, doujinshi: false, kinds: [...MANGA_KINDS] }, 0);
+      return listed.data.map((m) => ({ names: namesOf(m), links: linksOf(m.attributes.links) }));
     },
 
     async series(id, adult) {

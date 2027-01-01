@@ -1,5 +1,7 @@
+import { MANGA_KINDS, numberOf } from '@breader/shared';
 import type { Env } from '../env.ts';
 import type { Manga } from '../manga/index.ts';
+import { askCopies, copyOf } from '../manga/keeper.ts';
 import type { IdHands } from './ids.ts';
 import { makeAniListSite, makeMalSite, makeMangaBakaSite, type AniListSite, type Sites } from './sites.ts';
 
@@ -30,13 +32,40 @@ export function trackerIds(manga: Manga, anilist: AniListSite): IdHands {
       const series = await manga.series(seriesId, true);
       return series.links;
     },
+    async mangadexOf(url) {
+      for (const place of url.split('|')) {
+        const copy = copyOf(place);
+        if (copy?.kind !== 'source') continue;
+        const saved = await manga.placesOf(copy.id);
+        const there = saved?.places.find((p) => p.found.kind === 'mangadex');
+        if (there) return there.found.card.id;
+      }
+      return null;
+    },
+    async mangadexNamed(title) {
+      return manga.named(title);
+    },
     async findByName(title) {
-      const about = await manga.anilist.find(title, true);
-      if (!about) return null;
-      return { id: about.id, names: about.names };
+      const close: Array<{ id: number; names: string[] }> = [];
+      const closest = await manga.anilist.find(title, true);
+      if (closest) close.push(closest);
+      const { items } = await manga.anilist.search({ q: title, adult: true, adultOnly: false, kinds: [...MANGA_KINDS] });
+      return [...close, ...items];
     },
     async malIdOf(anilistId) {
       return anilist.malIdOf(anilistId);
+    },
+    async anilistIdOf(malId) {
+      const cards = await manga.anilist.byMal([malId]);
+      return cards[malId]?.id ?? null;
+    },
+    async chaptersOut(url) {
+      const out = await askCopies(url, async (copy) => {
+        if (copy.kind === 'mangadex') return manga.chapters(copy.series, copy.lang);
+        return manga.sourceChapters(copy.id);
+      });
+      const numbers = (out?.chapters ?? []).map((c) => numberOf(c) ?? 0);
+      return Math.floor(Math.max(0, ...numbers));
     },
   };
 }

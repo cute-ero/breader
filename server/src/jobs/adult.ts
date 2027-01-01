@@ -1,8 +1,8 @@
 import type pg from 'pg';
-import { ADULT_RATINGS, withoutGoneCopies } from '@breader/shared';
+import { ADULT_RATINGS } from '@breader/shared';
 import { log } from '../log.ts';
 import type { Manga } from '../manga/index.ts';
-import { copyOf } from '../manga/keeper.ts';
+import { askCopies } from '../manga/keeper.ts';
 
 /*
  * Whether each manga series in a library is 18+, for the app's 18+ switch (Personal, Shared,
@@ -48,15 +48,14 @@ async function due(pool: pg.Pool, limit: number, skip: string[]): Promise<string
 
 /** Whether the series a url reads from is 18+, as MangaDex or its source says; null when the url isn't a series. */
 export async function adultOf(manga: Pick<Manga, 'series' | 'sourceSeries'>, url: string): Promise<boolean | null> {
-  // The first copy is the series; the ones after only fill in its chapters.
-  const copy = copyOf(withoutGoneCopies(url).split('|')[0]);
-  if (!copy) return null;
-  if (copy.kind === 'mangadex') {
-    const series = await manga.series(copy.series, true);
-    return ADULT_RATINGS.includes(series.rating);
-  }
-  const series = await manga.sourceSeries(copy.id, true);
-  return series.adult;
+  return askCopies(url, async (copy) => {
+    if (copy.kind === 'mangadex') {
+      const series = await manga.series(copy.series, true);
+      return ADULT_RATINGS.includes(series.rating);
+    }
+    const series = await manga.sourceSeries(copy.id, true);
+    return series.adult;
+  });
 }
 
 /**

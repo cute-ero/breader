@@ -74,7 +74,8 @@ function fakeManga() {
       asked.push(`latest ${q.adult ? '18+' : 'all'} ${q.next ?? ''}`);
       return lots[q.next ?? ''];
     }),
-    series: vi.fn(async () => ({}) as never),
+    named: vi.fn(async () => []),
+      series: vi.fn(async () => ({}) as never),
     sourceSeries: vi.fn(async (id: string) => { asked.push(`series ${id}`); return {} as never; }),
     chapters: vi.fn(async () => ({}) as never),
     sourceChapters: vi.fn(async (id: string) => ({ lang: 'en', chapters: [1, 2, 3].map((n) => ({ id: `${id}.${n}` })) }) as never),

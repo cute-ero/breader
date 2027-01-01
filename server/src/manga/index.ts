@@ -1,4 +1,4 @@
-import { ANILIST_SORTS, isGone, KNOWN_KINDS, langsIn, MANGADEX_SOURCE, knownKind, namesOf, withCopiesKind, withGuess, withKind, type AniCard, type AniListSort, type MangaChapter, type MangaChapters, type MangaCopies, type MangaCopy, type MangaFound, type MangaKind, type MangaSearchResult, type MangaSeries, type MangaSort, type Placed, type SavedPlaces, type SourceSeries } from '@breader/shared';
+import { ANILIST_SORTS, isGone, KNOWN_KINDS, langsIn, MANGADEX_SOURCE, knownKind, namesOf, withCopiesKind, withGuess, withKind, type AniCard, type AniListSort, type MangaChapter, type MangaChapters, type MangaCopies, type MangaCopy, type MangaFound, type MangaKind, type MangaLink, type MangaSearchResult, type MangaSeries, type MangaSort, type Placed, type SavedPlaces, type SourceSeries } from '@breader/shared';
 import { both, freshly, Memo, MemoryStore, near, type Store } from '../lib/cache.ts';
 import { modelsOff, withoutModels } from '../lib/unasked.ts';
 import { ApiError } from '../lib/errors.ts';
@@ -44,6 +44,8 @@ export interface Manga {
   search(q: { q?: string; lang?: string; sort?: MangaSort; adult?: boolean; adultOnly?: boolean; doujinshi?: boolean; kinds?: MangaKind[]; names?: string[]; next?: string; ext?: string[]; off?: string[] }, onSome?: (items: MangaFound[]) => void): Promise<MangaSearchResult>;
   /** A MangaDex series, its chapters in a language, a chapter's page (from 0) and a cover. */
   series(id: string, adult: boolean): Promise<MangaSeries>;
+  /** MangaDex's closest series for a title: every name each goes by, and its links (AniList's page, MyAnimeList's). */
+  named(title: string): Promise<Array<{ names: string[]; links: MangaLink[] }>>;
   chapters(id: string, lang: string): Promise<MangaChapters>;
   /** quiet: kept on disk without counting as read (disk.ts), for the keeper. */
   page(chapterId: string, n: number, saver: boolean, quiet?: boolean): Promise<Picture>;
@@ -619,6 +621,7 @@ export function makeManga(opts: MangaOptions): Manga {
     },
 
     series: (id, adult) => dex.series(id, adult),
+    named: (title) => dex.named(title),
     chapters: (id, lang) => dex.chapters(id, lang),
     page: (chapterId, n, saver, quiet) => dex.page(chapterId, n, saver, quiet),
     cover: (mangaId, file, size, early) => dex.cover(mangaId, file, size, early),

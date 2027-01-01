@@ -2,11 +2,11 @@ import type pg from 'pg';
 import { chaptersRead, LIST_STATUSES, trackerPrefsOf, type ListStatus, type SyncTracker, type TrackerPrefs } from '@breader/shared';
 import { ApiError } from '../lib/errors.ts';
 import { log } from '../log.ts';
-import { idsOf, type FoundIds, type IdHands } from './ids.ts';
+import { gone, idsOf, type IdHands } from './ids.ts';
 import { accessFor, breakLink, renewLink, type Link } from './links.ts';
-import { heardOn, statusOf, writeFor, type Sent } from './plan.ts';
+import { heardOn, statusOf, writeFor, type Sent, type Write } from './plan.ts';
 import type { Rests } from './rests.ts';
-import { NoSuchSeries, SeriesRefused, SiteAway, SiteBusy, TokenGone, type Sites } from './sites.ts';
+import { NoSuchSeries, SeriesRefused, SiteAway, SiteBusy, TokenGone, type Sites, type Spot } from './sites.ts';
 
 /*
  * Keeps each connected list where its reader is (Settings, Connect Trackers): run every minute. A
@@ -39,7 +39,7 @@ export interface RunResult {
 
 /** Series whose ids are looked for in a run at most: each is a call or two to MangaDex and AniList. */
 const FIND_PER_RUN = 10;
-/** A series no site named ids for is looked at again this long after. */
+/** A series found on none of a reader's lists is looked for again this long after. */
 const FIND_AGAIN_MS = 7 * 86_400_000;
 const DAY_MS = 86_400_000;
 /** A long MyAnimeList login (a month) is renewed once it has this little left, before its refresh token runs out with it. */
@@ -149,24 +149,19 @@ async function seriesOf(pool: pg.Pool, libraryId: string): Promise<SeriesRow[]> 
   return rows;
 }
 
-/** Whether a series' ids are looked for this run: none kept yet, or none found a while ago. */
-function wantsIds(s: SeriesRow, now: number): boolean {
-  if (s.sure === null) return true;
-  if (s.anilist_id !== null || s.mal_id !== null) return false;
-  if (s.found_at === null) return false;
-  return now - s.found_at.getTime() > FIND_AGAIN_MS;
-}
-
-/** The AniList id of an import's series whose MyAnimeList id is still to look up; null for any other. */
-function malToFind(s: SeriesRow): number | null {
-  if (s.sure !== true || s.mal_id !== null || s.found_at !== null) return null;
-  return s.anilist_id;
-}
-
-/** Whether a lookup failed for good: the series is gone from the site that was asked. */
-function gone(err: unknown): boolean {
-  if (err instanceof NoSuchSeries) return true;
-  return err instanceof ApiError && err.status === 404;
+/** The connected lists a series' ids are looked for on, this run: with none kept yet, or none found there a while ago or before Sync now. */
+function idsToFind(t: Turn, s: SeriesRow): SyncTracker[] {
+  const lists = t.due.links.map((l) => l.tracker);
+  if (s.sure === null) return lists;
+  // One found by name alone waits for the reader's check.
+  if (!s.sure) return [];
+  const missing = lists.filter((tracker) => tracker !== 'mangabaka' && idOn(s, tracker) === null);
+  if (missing.length === 0 || s.found_at === null) return missing;
+  const lookedAt = s.found_at.getTime();
+  const asked = askedFor(t, missing);
+  if (asked !== null && lookedAt < asked) return missing;
+  if (t.now - lookedAt > FIND_AGAIN_MS) return missing;
+  return [];
 }
 
 async function keepIds(pool: pg.Pool, libraryId: string, s: SeriesRow, anilist: number | null, mal: number | null, now: number): Promise<void> {
@@ -310,39 +305,16 @@ async function lookUp(t: Turn, ask: Ask, look: () => Promise<void>): Promise<voi
   }
 }
 
-/** Finds the ids of a series no import named, on AniList and MyAnimeList. */
+/** Finds the ids a series is missing on AniList and MyAnimeList. */
 async function findIds(t: Turn, s: SeriesRow): Promise<void> {
   // With no manga on this server, its ids can't be found here at all.
   const ids = t.r.ids;
-  if (ids === null || !wantsIds(s, t.now)) return;
-  const ask = askOf(t, s, 'ids', t.due.links.map((l) => l.tracker));
-  await lookUp(t, ask, async () => {
-    let found: FoundIds = { anilist: null, mal: null };
-    try {
-      found = await idsOf(s.url, s.title, ids);
-      t.result.found += 1;
-    } catch (err) {
-      // Gone from the sites: looked for again in a week.
-      if (!gone(err)) throw err;
-    }
+  const trackers = idsToFind(t, s);
+  if (ids === null || trackers.length === 0) return;
+  await lookUp(t, askOf(t, s, 'ids', trackers), async () => {
+    const found = await idsOf(s.url, s.title, ids, { anilist: s.anilist_id, mal: s.mal_id });
+    t.result.found += 1;
     await keepIds(t.r.pool, t.due.libraryId, s, found.anilist, found.mal, t.now);
-  });
-}
-
-/** Finds the MyAnimeList id of a series an import named by AniList's alone. */
-async function findMal(t: Turn, s: SeriesRow): Promise<void> {
-  const ids = t.r.ids;
-  const anilistId = malToFind(s);
-  if (ids === null || anilistId === null) return;
-  if (!t.due.links.some((l) => l.tracker === 'mal')) return;
-  await lookUp(t, askOf(t, s, 'ids', ['mal']), async () => {
-    let mal: number | null = null;
-    try {
-      mal = await ids.malIdOf(anilistId);
-    } catch (err) {
-      if (!gone(err)) throw err;
-    }
-    await keepIds(t.r.pool, t.due.libraryId, s, anilistId, mal, t.now);
   });
 }
 
@@ -361,6 +333,30 @@ async function findBaka(t: Turn, s: SeriesRow): Promise<void> {
       throw err;
     }
   });
+}
+
+/**
+ * How many chapters to write: those read, or for a series its reader says is finished every one
+ * there is, by the list, or by the sites it's read from while the list doesn't say.
+ */
+async function chaptersFor(t: Turn, s: SeriesRow, read: number, status: ListStatus, spot: Spot): Promise<number> {
+  if (status !== 'completed') return read;
+  if (spot.of !== null) return Math.max(read, spot.of);
+  if (t.r.ids === null) return read;
+  try {
+    return Math.max(read, await t.r.ids.chaptersOut(s.url));
+  } catch (err) {
+    if (gone(err)) return read;
+    throw err;
+  }
+}
+
+/**
+ * Whether the list has a reread going that Breader heard nothing of: what it was finished here for is
+ * the reading before it, so it's left as it is.
+ */
+function readAgainThere(last: Sent | null, status: ListStatus, spot: Spot): boolean {
+  return last === null && status === 'completed' && spot.entry?.rereading === true;
 }
 
 /** Sends a series to one list, when it's read further than was last sent or Sync now asks for it. */
@@ -390,7 +386,10 @@ async function sendTo(t: Turn, s: SeriesRow, link: Link): Promise<void> {
     const spot = await site.spot(access, id);
     // Nothing sent to this login yet: the list itself says how far it had got.
     if (last === null) status = statusOf(edit, read, heardOn(spot));
-    const write = writeFor(read, status, spot, t.due.prefs.all);
+    let write: Write | null = null;
+    if (!readAgainThere(last, status, spot)) {
+      write = writeFor(await chaptersFor(t, s, read, status, spot), status, spot, t.due.prefs.all);
+    }
     if (write !== null) {
       await site.save(access, id, write.progress, write.status, write.rereading);
       t.result.sent += 1;
@@ -430,7 +429,6 @@ async function syncLibrary(t: Turn): Promise<void> {
     // 18+ goes only with Sync 18+, and one not known yet waits until it is.
     if (s.adult !== false && !t.due.prefs.adult) continue;
     await findIds(t, s);
-    await findMal(t, s);
     await findBaka(t, s);
     if (s.sure !== true) continue;
     for (const link of t.due.links) await sendTo(t, s, link);
