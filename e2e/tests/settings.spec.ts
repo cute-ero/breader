@@ -1,8 +1,8 @@
 import { openByKey } from '../help/key.ts';
 import { addBook, openBook, toLibrary } from '../help/reader.ts';
-import { expect, test, type Page } from '../help/test.ts';
+import { expect, test, type Browser, type BrowserContextOptions, type Page } from '../help/test.ts';
 
-/* A setting changed on one device never undoes what another changed meanwhile. */
+/* A setting changed on one device never undoes what another changed meanwhile, and the newest change of one wins on both. */
 
 /** AniList as it is once connected: its login is the site's own, so it's only pretended here. */
 async function withAniList(page: Page) {
@@ -28,6 +28,21 @@ async function pickTheme(page: Page, name: string) {
 /** What the page sends the server of its settings, done once it's there. */
 const settingsSent = (page: Page) => page.waitForResponse((r) => r.url().includes('/v1/sync/push') && r.ok() && (r.request().postData() ?? '').includes('settings.put'));
 
+/** The same library on another device. */
+async function onAnother(page: Page, browser: Browser, contextOptions: BrowserContextOptions) {
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await page.getByRole('button', { name: 'Library key' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Library key' });
+  const key = (await dialog.textContent())!.match(/BRDR(-[0-9A-Z]{4}){5}/)![0];
+  await page.keyboard.press('Escape');
+  const other = await browser.newContext({ ...contextOptions, serviceWorkers: 'block', baseURL: test.info().project.use.baseURL });
+  const there = await other.newPage();
+  await openByKey(there, key);
+  return there;
+}
+
+const themeIs = (page: Page, name: string) => expect(page.getByRole('radio', { name, exact: true })).toBeChecked();
+
 test('Sync stays on when another device, which had it off, changes its theme', async ({ page, browser, contextOptions }) => {
   test.setTimeout(60_000);
   await withAniList(page);
@@ -42,14 +57,7 @@ test('Sync stays on when another device, which had it off, changes its theme', a
   await off;
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: /^Settings/ }).click();
-  await page.getByRole('button', { name: 'Library key' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Library key' });
-  const key = (await dialog.textContent())!.match(/BRDR(-[0-9A-Z]{4}){5}/)![0];
-  await page.keyboard.press('Escape');
-  const other = await browser.newContext({ ...contextOptions, serviceWorkers: 'block', baseURL: test.info().project.use.baseURL });
-  const there = await other.newPage();
-  await openByKey(there, key);
+  const there = await onAnother(page, browser, contextOptions);
   await openBook(there);
 
   // Nothing new reaches the other device meanwhile, as when it was asleep.
@@ -70,5 +78,29 @@ test('Sync stays on when another device, which had it off, changes its theme', a
   await expect(page.getByRole('radio', { name: 'Night', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
   await toLibrary(page);
-  await other.close();
+  await there.context().close();
+});
+
+test('the theme picked last stays on both devices, though one picked before it is sent later', async ({ page, browser, contextOptions }) => {
+  test.setTimeout(60_000);
+  await addBook(page);
+  const there = await onAnother(page, browser, contextOptions);
+  await openBook(page);
+  await openBook(there);
+
+  await there.context().setOffline(true);
+  await pickTheme(there, 'Night');
+  const last = settingsSent(page);
+  await pickTheme(page, 'Warm');
+  await last;
+  const late = settingsSent(there);
+  await there.context().setOffline(false);
+  await late;
+
+  await themeIs(there, 'Warm');
+  // The book opens again where it was.
+  await page.reload();
+  await page.getByRole('button', { name: 'Appearance' }).click();
+  await themeIs(page, 'Warm');
+  await there.context().close();
 });

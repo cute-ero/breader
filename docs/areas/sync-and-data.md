@@ -39,6 +39,10 @@ The decision on the push: [ADR 0007](../adr/0007-sync-push-function.md).
   bogus reset.
 - A device sends only the settings it changed (`settings.put`; `changedIn`, `writeSetting`, `features/reader/settings.ts`),
   never all it has: its old copy of the rest would undo what another device changed since.
+- The newest change of each setting wins on every device, whichever sends last (`shared/src/prefs.ts`). Each setting, or
+  each part of one (a switch, a book's layout, a person's voice), keeps the time it was changed under `at`, in the
+  settings themselves (`stamped`), and both sides join two sets by it (`withPrefs`). One taken away keeps its time; one
+  with no time, from before, is older than any. A clock that's ahead counts as the server's now.
 
 ## How far a reader has read
 

@@ -375,7 +375,7 @@ export function castSig(s: CastState, book: string) {
 function keepPicks<T>(name: string, all: Picks<T>, book: string, picked: Record<string, T>) {
   const scope = scopeOf(book, state);
   const { [scope]: mine, ...others } = all;
-  // Last: the first ones go should the settings get too long (fitting, shared/src/castPicks.ts).
+  // Last: the first ones go should the settings get too long (fitting, shared/src/prefs.ts).
   writeSetting(name, { ...others, [scope]: { ...mine, ...picked } });
 }
 

@@ -290,6 +290,28 @@ describe('moving a key library into an account', () => {
     });
   });
 
+  it('keeps each setting of both as it was changed last, one kept by book with its time too', async () => {
+    const { home, away, move } = await twoLibraries();
+    const url = `mangadex:${crypto.randomUUID()}:en`;
+    const [mine, theirs] = [seriesBook(url), seriesBook(url)];
+    await send(home, putBook(mine), {
+      type: 'settings.put',
+      prefs: { theme: 'day', size: 20, mangaOwn: { [mine.id]: { dir: 'ltr', layout: 'pages' } }, at: { theme: 100, size: 400, mangaOwn: { [mine.id]: { dir: 300, layout: 100 } } } },
+    });
+    await send(away, putBook(theirs), {
+      type: 'settings.put',
+      prefs: { theme: 'night', size: 12, mangaOwn: { [theirs.id]: { dir: 'rtl', layout: 'panels' } }, at: { theme: 200, size: 300, mangaOwn: { [theirs.id]: { dir: 200, layout: 200 } } } },
+    });
+    await move();
+    const { settings } = await pull(home);
+    expect(settings).toEqual({
+      theme: 'night',
+      size: 20,
+      mangaOwn: { [mine.id]: { dir: 'ltr', layout: 'panels' } },
+      at: { theme: 200, size: 400, mangaOwn: { [mine.id]: { dir: 300, layout: 200 } } },
+    });
+  });
+
   it('merges the settings though the voices reshuffled in both are too long together', async () => {
     const { home, away, move } = await twoLibraries();
     const everyone = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`person-${i}`, 'everly']));

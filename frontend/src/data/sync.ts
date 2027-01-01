@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fitting } from '@breader/shared/castPicks';
+import { fitting, withPrefs } from '@breader/shared/prefs';
 import { normalizeKey } from '@breader/shared/key';
 import { SYNC } from '@breader/shared/limits';
 import type { AccountResponse, Book, LibraryResponse, Mutation, NewMutation, PullResponse, PushResponse, SyncedBook, UploadRequest, UploadResponse } from '@breader/shared/protocol';
@@ -319,12 +319,12 @@ function enqueue(s: SyncState, m: NewMutation) {
   } else if (m.type === 'settings.put') {
     // Each holds only what changed, so those of one still waiting go along.
     const prev = s.outbox.find((x) => x.type === 'settings.put');
-    let prefs = m.prefs;
+    let prefs = fitting(m.prefs);
     if (prev && prev.type === 'settings.put') {
-      prefs = { ...prev.prefs, ...prefs };
+      prefs = withPrefs(prev.prefs, prefs);
       s.outbox = s.outbox.filter((x) => x !== prev);
     }
-    m = { ...m, prefs: fitting(prefs) };
+    m = { ...m, prefs };
   } else if (m.type === 'voice.put') {
     const { id } = m.voice;
     s.outbox = s.outbox.filter((x) => !(x.type === 'voice.put' && x.voice.id === id));

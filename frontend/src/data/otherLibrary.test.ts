@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fitting, withPrefs } from '@breader/shared/castPicks';
+import { fitting, withPrefs } from '@breader/shared/prefs';
 import { PREFS_CHARS } from '@breader/shared/limits';
 import type { NewMutation } from '@breader/shared/protocol';
 import type { BookRecord } from '../books/types';

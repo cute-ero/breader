@@ -49,13 +49,18 @@ describe('what a change sends', () => {
     sent.length = 0;
     vi.stubGlobal('window', new EventTarget());
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('is that setting alone, never the others as this device still has them', async () => {
     saved.set(KEY, { v: 6, theme: 'day', trackers: { sync: false } });
     const { readSetting, writeSetting } = await load();
+    vi.spyOn(Date, 'now').mockReturnValue(500);
     writeSetting('names', { own: 'Mine' });
-    expect(sent).toEqual([{ names: { own: 'Mine' } }]);
+    expect(sent).toEqual([{ names: { own: 'Mine' }, at: { names: { own: 500 } } }]);
+    expect(readSetting('at')).toEqual({ names: { own: 500 } });
     expect(readSetting('trackers')).toEqual({ sync: false });
   });
 

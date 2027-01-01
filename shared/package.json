@@ -26,6 +26,7 @@
     "./music": "./src/music.ts",
     "./news": "./src/news.ts",
     "./panels": "./src/panels.ts",
+    "./prefs": "./src/prefs.ts",
     "./protocol": "./src/protocol.ts",
     "./public": "./src/public.ts",
     "./report": "./src/report.ts",

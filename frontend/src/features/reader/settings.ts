@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AT, only, stamped, withoutTimes } from '@breader/shared/prefs';
 import { record } from '../../data/sync';
 import type { BookColor } from '../../data/colors';
 import type { LoadedBook, MangaBook, PdfBook, PdfPages } from '../../books/types';
@@ -83,6 +84,8 @@ export interface ReaderSettings {
   castVoices?: Record<string, Record<string, string | number>>;
   /** Which of the changes below (loadSettings) these have been through. */
   v?: number;
+  /** When each was last changed, for the newest to win on every device (shared/src/prefs.ts). */
+  [AT]?: Record<string, unknown>;
 }
 
 /** Reading typefaces. New faces get added here as they arrive. */
@@ -226,14 +229,14 @@ const KEY = 'breader.reader.v1';
 type Prefs = Record<string, unknown>;
 
 /**
- * What a change sends: the settings that aren't the same in both, as they are after, and which
- * changes of ours they've been through (loadSettings). The rest may have been changed on another
- * device since, and this one's old copies would undo that.
+ * What a change sends: the settings that aren't the same in both, as they are after, with their
+ * times, and which changes of ours they've been through (loadSettings). The rest may have been
+ * changed on another device since, and this one's old copies would undo that.
  */
 export function changedIn(before: ReaderSettings, after: ReaderSettings): Prefs {
   const was = before as unknown as Prefs;
-  const changes = Object.entries(after).filter(([name, value]) => JSON.stringify(value) !== JSON.stringify(was[name]));
-  return { ...Object.fromEntries(changes), v: after.v };
+  const changes = Object.entries(after).filter(([name, value]) => name !== AT && JSON.stringify(value) !== JSON.stringify(was[name]));
+  return { ...only(after, changes.map(([name]) => name)), v: after.v };
 }
 
 /** Settings changed on the way in, from and to, to keep and send on once the reader is open. */
@@ -329,13 +332,14 @@ export function useReaderSettings() {
     if (!changedOnLoad) return;
     const { before, after } = changedOnLoad;
     writeLocal(KEY, after);
-    record({ type: 'settings.put', prefs: changedIn(before, after) });
+    // Changed by the app, not the reader: with no time, what the reader changed anywhere stays.
+    record({ type: 'settings.put', prefs: withoutTimes(changedIn(before, after)) });
     changedOnLoad = null;
   }, [settings]);
   const update = useCallback((fn: (s: ReaderSettings) => ReaderSettings) => {
     setSettings((s) => {
       beforeChange.current ??= s;
-      const next = fn(s);
+      const next = stamped(s, fn(s));
       writeLocal(KEY, next);
       return next;
     });
@@ -355,10 +359,11 @@ export const readSetting = (name: string): unknown => readLocal<Record<string, u
 
 /** Changes one of those, here, in the reader's controls, in other tabs and on the reader's other browsers. */
 export function writeSetting(name: string, value: unknown) {
-  const next = { ...readLocal<Record<string, unknown>>(KEY, {}), [name]: value };
+  const before = readLocal<Record<string, unknown>>(KEY, {});
+  const next = stamped(before, { ...before, [name]: value });
   writeLocal(KEY, next);
   window.dispatchEvent(new Event('breader:settings'));
-  record({ type: 'settings.put', prefs: { [name]: value } });
+  record({ type: 'settings.put', prefs: only(next, [name]) });
 }
 
 export const fontFamily = (key: FontKey) => FONTS.find((f) => f.key === key)?.family ?? 'var(--read)';

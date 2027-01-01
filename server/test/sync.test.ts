@@ -302,6 +302,29 @@ describe('sync', () => {
     expect(p.settings).toBeNull();
   });
 
+  it('keeps each setting as it was changed last, whichever device sends last, and gives it back to the one that was behind', async () => {
+    const { b } = await registered();
+    const send = (client: string, prefs: object) => b.post('/v1/sync/push', push(client, { type: 'settings.put', prefs }));
+    const now = Date.now();
+    await send('phone', { trackers: { sync: true, all: false }, at: { trackers: { sync: now - 1000 } } });
+    const { rev } = (await b.get('/v1/sync/pull?since=0')).body;
+    // Offline since before, with Sync off and a change of its own.
+    const r = await send('laptop', { trackers: { sync: false, all: true }, at: { trackers: { sync: now - 5000, all: now - 4000 } } });
+    expect(r.body.rejected).toEqual([]);
+    const { settings } = (await b.get(`/v1/sync/pull?since=${rev}`)).body;
+    expect(settings).toEqual({ trackers: { sync: true, all: true }, at: { trackers: { sync: now - 1000, all: now - 4000 } } });
+  });
+
+  it('takes no change as made later than now, so a clock that’s ahead holds no setting for good', async () => {
+    const { b } = await registered();
+    const send = (client: string, prefs: object) => b.post('/v1/sync/push', push(client, { type: 'settings.put', prefs }));
+    await send('phone', { theme: 'night', at: { theme: Date.now() + 86_400_000 } });
+    const first = (await b.get('/v1/sync/pull?since=0')).body.settings;
+    expect(first.at.theme).toBeLessThanOrEqual(Date.now());
+    await send('laptop', { theme: 'day', at: { theme: Date.now() } });
+    expect((await b.get('/v1/sync/pull?since=0')).body.settings.theme).toBe('day');
+  });
+
   it('keeps the voices started over last, though a device that was away sends the ones from before with its other settings', async () => {
     const { b } = await registered();
     const send = (client: string, prefs: object) => b.post('/v1/sync/push', push(client, { type: 'settings.put', prefs }));

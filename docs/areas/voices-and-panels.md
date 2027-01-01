@@ -89,7 +89,7 @@ The voices of the AI's cast are picked by the marker: [ai-marker.md](ai-marker.m
 ## Picked by hand
 
 - Colours and voices picked by hand, swapped or reshuffled are kept by series, or by the book's id in none, in two
-  synced settings, `castColors` and `castVoices` (`shared/src/castPicks.ts`, `reader/voice/cast.ts`), so they follow the
+  synced settings, `castColors` and `castVoices` (`shared/src/castPicks.ts`, `prefs.ts`, `reader/voice/cast.ts`), so they follow the
   reader to their other devices. Whether Characters is on stays on the device.
 - Ones picked in a book before it was in the series go to the series for all its books once a sync is in, and so do
   ones from before they were synced (`breader.cast.v3`; `settlePicks`). Till then its books have them all the same
@@ -99,11 +99,11 @@ The voices of the AI's cast are picked by the marker: [ai-marker.md](ai-marker.m
 - A reshuffle and Back to the AI's picks start a series' voices over (`startOver`): its `round` goes up, and each of its
   books' own does too. The server keeps the higher round (`withPrefs`), so a device that comes back with older picks
   never brings them back.
-- A device sends all its settings with any change, so with the same round, and for colours always, both devices' picks
-  are kept, person by person, the last sent first (`withPicks`). A key library moving into an account's joins the same
-  way, the account's first (`moveLibrary.ts`).
+- With the same round, and for colours always, both devices' picks are kept, person by person, the last changed first
+  (`newer`, `withPrefs`). A key library moving into an account's joins the same way (`moveLibrary.ts`).
 - The server refuses settings over 32 KB whole, so picks go when they'd be longer, a series at a time (`fitting`, on
-  both sides): voices first, as a reshuffle picks one for everyone, then colours. The series picked in last goes last.
+  both sides): the oldest times first, then voices, as a reshuffle picks one for everyone, then colours. The series
+  picked in last goes last.
 - The sentence being read starts again only when the reader, here, gives someone in the book another voice (`castSig`,
   `changes`). Picks from another device, or from a series the book is put in, wait for the next sentence.
 

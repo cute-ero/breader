@@ -10,4 +10,4 @@ export const test = base.extend({
     await use(context);
   },
 });
-export { expect, type BrowserContext, type Page } from '@playwright/test';
+export { expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';

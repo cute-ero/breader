@@ -1,7 +1,7 @@
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core';
 import type pg from 'pg';
 import { MOST_EXTENSIONS, PREFS_CHARS } from '@breader/shared';
-import { fitting, PICKS, withPicks } from '@breader/shared/castPicks';
+import { AT, fitting, withPrefs } from '@breader/shared/prefs';
 import { libraryItems, readingStates, readingTime, trackerSeries } from '../db/schema.ts';
 import { ApiError } from './errors.ts';
 
@@ -452,22 +452,24 @@ function bothLists(old: unknown, mine: unknown, { from, to }: Move): Prefs[] {
   return out;
 }
 
-/**
- * The account's settings, with the key library's where it has none. One kept by book goes by the
- * book's id now, and what was picked for a series' people is brought person by person.
- */
-function bothPrefs(old: Prefs, mine: Prefs, names: Names): Prefs {
-  const out: Prefs = { ...old, ...mine };
-  for (const [setting, value] of Object.entries(old)) {
+/** Settings with one kept by book under the book's id now. */
+function renamed(prefs: Prefs, names: Names): Prefs {
+  const out: Prefs = {};
+  for (const [setting, value] of Object.entries(prefs)) {
+    out[setting] = value;
     if (!isObject(value)) continue;
-    const renamed: Prefs = {};
-    for (const [key, v] of Object.entries(value)) renamed[names[key] ?? key] = v;
-    const own = mine[setting];
-    if (own === undefined) out[setting] = renamed;
-    if (isObject(own)) out[setting] = { ...renamed, ...own };
-    if (isObject(own) && PICKS.includes(setting)) out[setting] = withPicks(renamed, own);
+    const byName: Prefs = {};
+    for (const [key, v] of Object.entries(value)) byName[names[key] ?? key] = v;
+    out[setting] = byName;
   }
   return out;
+}
+
+/** Both libraries' settings: each as it was changed last, or the account's where that isn't known. */
+function bothPrefs(old: Prefs, mine: Prefs, names: Names): Prefs {
+  const theirs = renamed(old, names);
+  if (isObject(old[AT])) theirs[AT] = renamed(old[AT], names);
+  return withPrefs(theirs, mine);
 }
 
 async function moveSettings(move: Move, rev: number, names: Names): Promise<void> {

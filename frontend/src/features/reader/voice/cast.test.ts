@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { AiVoicesResponse } from '@breader/shared/ai';
 import { CAST_COLORS } from '@breader/shared/ai';
-import { withPrefs } from '@breader/shared/castPicks';
+import { withoutTimes, withPrefs } from '@breader/shared/prefs';
 import { PREFS_CHARS } from '@breader/shared/limits';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookColor } from '../../../data/colors';
@@ -115,7 +115,7 @@ describe('a colour picked by hand', () => {
     castInSeries('one', 'saga');
     castInSeries('two', 'saga');
     pickColor('one', given, 'lead', 'moss');
-    expect(sent[sent.length - 1]).toEqual({ castColors: { 'series:saga': { lead: 'moss' } } });
+    expect(withoutTimes(sent[sent.length - 1])).toEqual({ castColors: { 'series:saga': { lead: 'moss' } } });
     expect(colorsOf('two', given).get('lead')).toBe('moss');
     expect(colorsOf('other', given).get('lead')).toBe('ochre');
   });
@@ -189,8 +189,8 @@ describe('colours picked before they were synced', () => {
     arrives = () => { localStorage.setItem(SETTINGS, JSON.stringify({ theme: 'dusk', castColors: { b: { lead: 'sage' } } })); };
     await settlePicks('b');
     const castColors = { b: { lead: 'sage', foe: null }, 'series:saga': { lead: 'clay' } };
-    expect(settings()).toEqual({ theme: 'dusk', castColors });
-    expect(sent).toEqual([{ castColors }]);
+    expect(withoutTimes(settings())).toEqual({ theme: 'dusk', castColors });
+    expect(sent.map((prefs) => withoutTimes(prefs))).toEqual([{ castColors }]);
     // Once: the next start has none left.
     const kept = JSON.parse(localStorage.getItem(CAST)!) as typeof old;
     expect(kept.colors).toEqual({});
@@ -224,7 +224,7 @@ describe('colours picked in a book before it was in the series', () => {
     expect(inBook(colorsOf('two', given))).toEqual(['moss', 'teal', 'plum', null]);
     await settlePicks('two');
     const castColors = { one: { lead: 'moss' }, 'series:saga': { lead: 'moss' } };
-    expect(sent).toEqual([{ castColors }]);
+    expect(sent.map((prefs) => withoutTimes(prefs))).toEqual([{ castColors }]);
     // Last, so they aren't the first to go when the settings get too long.
     expect(Object.keys(sent[0].castColors as object)).toEqual(['one', 'series:saga']);
     await settlePicks('two');
@@ -257,7 +257,7 @@ describe('colours picked in a book before it was in the series', () => {
     expect(inBook(colorsOf('two', given))).toEqual(['sage', 'teal', 'clay', null]);
     arrives = () => { localStorage.setItem(SETTINGS, JSON.stringify({ castColors: { one: { lead: 'moss', foe: 'clay' }, 'series:saga': { lead: 'indigo' } } })); };
     await settlePicks('two');
-    expect(sent).toEqual([{ castColors: { one: { lead: 'moss', foe: 'clay' }, 'series:saga': { lead: 'indigo', foe: 'clay' } } }]);
+    expect(sent.map((prefs) => withoutTimes(prefs))).toEqual([{ castColors: { one: { lead: 'moss', foe: 'clay' }, 'series:saga': { lead: 'indigo', foe: 'clay' } } }]);
   });
 
   it('are not sent again when another device did meanwhile, nor while the server is away', async () => {
@@ -331,7 +331,7 @@ describe('voices picked by hand', () => {
     const [lead, friend] = app.castOf('one', THREE, null, 'phonon', 'en');
     app.swapVoices('one', lead, friend);
     expect(readBy(app, 'one')).toEqual(['hadley', 'zoey', 'delia']);
-    expect(settings()).toEqual({ castVoices: { one: { lead: 'hadley', friend: 'zoey' } } });
+    expect(withoutTimes(settings())).toEqual({ castVoices: { one: { lead: 'hadley', friend: 'zoey' } } });
     // Whether Characters is on stays here.
     expect(app.castNow().on).toBe(true);
     expect(JSON.stringify(sent)).not.toContain('"on"');
@@ -409,7 +409,7 @@ describe('voices reshuffled', () => {
     app.castInSeries('one', null, ['']);
     app.reshuffle('one', THREE, 'en');
     app.aiPicks('one');
-    expect(settings()).toEqual({ castVoices: { one: { round: 2 } } });
+    expect(withoutTimes(settings())).toEqual({ castVoices: { one: { round: 2 } } });
   });
 
   it('many times in a book alone leave the series’ own to be started over from its first', async () => {
@@ -433,7 +433,7 @@ describe('voices reshuffled', () => {
     const people = Array.from({ length: 100 }, (_, i) => someone(`${i}`.padStart(12, 'a')));
     app.castInSeries('one', 'saga', ['two', 'three']);
     app.reshuffle('one', people, 'en');
-    expect(JSON.stringify(settings()).length).toBeLessThan(PREFS_CHARS / 12);
+    expect(JSON.stringify(settings().castVoices).length).toBeLessThan(PREFS_CHARS / 12);
   });
 });
 
@@ -587,7 +587,7 @@ describe('voices picked before they were synced', () => {
     away = false;
     await again.settlePicks('b');
     await again.settlePicks('b');
-    expect(sent).toEqual([{ castVoices }]);
+    expect(sent.map((prefs) => withoutTimes(prefs))).toEqual([{ castVoices }]);
     const last = await device();
     await last.settlePicks('b');
     expect(sent).toHaveLength(1);
