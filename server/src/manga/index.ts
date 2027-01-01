@@ -58,8 +58,10 @@ export interface Manga {
   /** How many pages a chapter of a source has. */
   sourcePages(chapterId: string): Promise<number>;
   sourcePage(chapterId: string, n: number, quiet?: boolean): Promise<Picture>;
-  /** Copies whose pages stopped coming, tried again each hour (down.ts). */
+  /** Copies whose pages stopped coming (down.ts). */
   down: Down;
+  /** Tries those due again, each by a page asked of its site now, whatever's kept of it. */
+  checkDown(): Promise<void>;
   /** How many full size pages any chapter has, MangaDex's or a source's. */
   chapterPages(chapterId: string): Promise<number>;
   /** Any chapter's full size page, MangaDex's or a source's; quiet: not counted as read (disk.ts). */
@@ -643,6 +645,10 @@ export function makeManga(opts: MangaOptions): Manga {
     sourcePages: (chapterId) => onSuwayomi().pages(chapterId),
     sourcePage: (chapterId, page, quiet) => onSuwayomi().page(chapterId, page, quiet),
     down,
+    checkDown() {
+      const listed = async (place: string) => (await onSuwayomi().chapters(place)).chapters.map((c) => c.id);
+      return down.check((chapterId, n) => onSuwayomi().tryPage(chapterId, n), listed);
+    },
     chapterPages: (chapterId) => {
       if (chapterId.startsWith('sw:')) return onSuwayomi().pages(chapterId);
       return dex.pages(chapterId);

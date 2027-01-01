@@ -269,7 +269,8 @@
 }
 .mds-ch:hover:not(:disabled) { background: var(--fill); }
 .mds-ch-n { font: var(--ui-w) 13px/1 var(--ui); white-space: nowrap; }
-.mds-ch-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--read); font-size: 16px; line-height: 1; }
+/* Lines tall enough for the letters' own tops and tails, as what's over them is cut off. */
+.mds-ch-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--read); font-size: 16px; line-height: 1.35; }
 .mds-ch-g { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ui-w) 11.5px/1.2 var(--ui); color: var(--ink-2); }
 .mds-ch-d { justify-self: end; display: flex; font: var(--ui-w) 11.5px/1 var(--ui); color: var(--ink-2); white-space: nowrap; }
 .mds-ch-d svg { width: 15px; height: 15px; }
@@ -300,7 +301,8 @@
 .mds-dl svg { width: 18px; height: 18px; }
 .mds-dl.is-done { color: var(--ink); }
 .mds-dl.is-failed, .mds-dl.is-failed:hover:not(:disabled) { color: var(--danger); }
-.mds-dl .mds-dl-ring { position: absolute; inset: 6px; width: auto; height: auto; transform: rotate(-90deg); }
+/* Its size said outright: some Safaris draw a picture with none as wide as the button. */
+.mds-dl .mds-dl-ring { position: absolute; top: 6px; left: 6px; width: 24px; height: 24px; transform: rotate(-90deg); }
 .mds-dl-ring circle { fill: none; stroke-width: 2.4; }
 .mds-dl-track { stroke: var(--line); }
 .mds-dl-fill { stroke: var(--ink); stroke-linecap: round; transition: stroke-dashoffset 120ms linear; }
@@ -351,7 +353,7 @@
   .mds-top { grid-template-columns: 116px minmax(0, 1fr); grid-template-rows: auto auto; grid-template-areas: "cover info" "actions actions"; column-gap: 14px; }
   .mds-actions .btn { flex: 1; }
   .mds-alt { font-size: 22px; }
-  .mds-ch { grid-template-columns: 62px minmax(0, 1fr) auto; grid-template-areas: "n t d" "n g d"; row-gap: 3px; }
+  .mds-ch { grid-template-columns: 62px minmax(0, 1fr) auto; grid-template-areas: "n t d" "n g d"; row-gap: 1px; }
   .mds-ch-n { grid-area: n; }
   .mds-ch-t { grid-area: t; }
   .mds-ch-g { grid-area: g; }

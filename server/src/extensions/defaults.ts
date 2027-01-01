@@ -6,9 +6,8 @@
  * should have goes in GONE_SOURCES too (shared), and is taken off by itself.
  */
 
-/** English, picked by the owner on 2026-12-10. */
+/** English, picked by the owner on 2026-12-10; MangaFire, the first of them, taken out on 2027-01-01 (GONE_SOURCES). */
 const ENGLISH = [
-  'eu.kanade.tachiyomi.extension.all.mangafire', // MangaFire
   'eu.kanade.tachiyomi.extension.en.weebcentral', // Weeb Central
   'eu.kanade.tachiyomi.extension.en.asurascans', // Asura Scans
   'eu.kanade.tachiyomi.extension.en.mangago', // Mangago
@@ -18,8 +17,8 @@ const ENGLISH = [
 ] as const;
 
 /**
- * Other languages, picked by the owner on 2026-12-10 from that day's trial: each passed it. MangaFire
- * covers Spanish, French, Japanese and Brazilian Portuguese too. A reader's search asks a language's
+ * Other languages, picked by the owner on 2026-12-10 from that day's trial: each passed it. French has
+ * had MangaDex alone since MangaFire went. A reader's search asks a language's
  * defaults only while that language is picked in the Sources window (the app sends the rest as off=).
  */
 const OTHER_LANGUAGES = [

@@ -42,7 +42,7 @@ export function urlOf(found: MangaFound, group: string | null, lang: string): st
 const measured = new Map<string, Promise<MangaCopies>>();
 
 /** A place's copies, asked once a visit. One that failed is asked again next time. */
-function copiesIn(found: MangaFound, lang: string): Promise<MangaCopies> {
+export function copiesIn(found: MangaFound, lang: string): Promise<MangaCopies> {
   let key = found.card.id;
   if (found.kind === 'mangadex') key += `:${lang}`;
   let going = measured.get(key);
@@ -60,7 +60,7 @@ function copiesIn(found: MangaFound, lang: string): Promise<MangaCopies> {
  * place is asked, each checking only series of the same name, so a slow site checks one or two.
  * Only those read in lang.
  */
-async function lookFor(title: string, names: string[], adult: boolean, lang: string): Promise<MangaFound[]> {
+export async function lookFor(title: string, names: string[], adult: boolean, lang: string): Promise<MangaFound[]> {
   let only: string[] | undefined = undefined;
   if (names.length > 0) only = names;
   const out: MangaFound[] = [];
@@ -95,7 +95,7 @@ function ofOneSeries(found: MangaFound[]): MangaFound[] {
  * The places known, with what a search found added: the same series, or a place already known
  * found again, which knows more of itself than one opened from My manga.
  */
-function withFound(known: MangaFound[], items: MangaFound[]): MangaFound[] {
+export function withFound(known: MangaFound[], items: MangaFound[]): MangaFound[] {
   const out = [...known];
   for (const f of items) {
     const at = out.findIndex((x) => x.card.id === f.card.id);
@@ -312,7 +312,7 @@ export function useCopies(start: MangaFound[], names: string[], adult: boolean, 
 }
 
 /** A place with its copies measured. */
-function readyPlace(f: MangaFound, answer: MangaCopies): Place {
+export function readyPlace(f: MangaFound, answer: MangaCopies): Place {
   const copies = answer.copies.map((c) => {
     let group: string | null = null;
     if (c.group) group = c.group.id;

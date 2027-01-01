@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { mangaLang } from './manga.ts';
 
 /*
  * Readers' own manga sources (docs/extensions-plan.md). Every source is a Mihon extension in
@@ -55,19 +56,39 @@ export interface ExtensionCard {
   adult: boolean;
 }
 
+const MANGAFIRE = 'eu.kanade.tachiyomi.extension.all.mangafire';
+
 /**
  * Sources taken away from everyone: each by its package, and by its id as its series name it
- * (sw:<id>:<address>). Home's worker takes it off (server extensions/keeper.ts), what's kept from
- * before names it no more, and a series read from it goes on from its next copy.
+ * (sw:<id>:<address>), one for each language it has (`lang`, as it can't be asked any more). Home's
+ * worker takes it off (server extensions/keeper.ts), what's kept from before names it no more, and a
+ * series read from it goes on from its next copy.
  */
 export const GONE_SOURCES = [
   // Atsumaru: its site has blocked home's internet address since 2026-12-12.
-  { pkg: 'eu.kanade.tachiyomi.extension.en.atsumaru', id: '2327480808438768017' },
+  { pkg: 'eu.kanade.tachiyomi.extension.en.atsumaru', id: '2327480808438768017', lang: 'en' },
+  // MangaFire, for now: since 2026-12-26 its site sends some chapters' pages and refuses many others.
+  { pkg: MANGAFIRE, id: '6084907896154116083', lang: 'en' },
+  { pkg: MANGAFIRE, id: '8098539940032331958', lang: 'es' },
+  { pkg: MANGAFIRE, id: '3849324770075062403', lang: 'es-419' },
+  { pkg: MANGAFIRE, id: '6228021941803932286', lang: 'fr' },
+  { pkg: MANGAFIRE, id: '524110931382140732', lang: 'ja' },
+  { pkg: MANGAFIRE, id: '758400875161895515', lang: 'pt' },
+  { pkg: MANGAFIRE, id: '7842137233968841729', lang: 'pt-BR' },
 ] as const;
+
+const goneSource = (seriesId: string) => GONE_SOURCES.find((s) => seriesId.startsWith(`sw:${s.id}:`));
 
 /** Whether a series is on a source taken away, by its id. */
 export function isGone(seriesId: string): boolean {
-  return GONE_SOURCES.some((s) => seriesId.startsWith(`sw:${s.id}:`));
+  return goneSource(seriesId) !== undefined;
+}
+
+/** The language a series on a source taken away is read in; null for any other series. */
+export function goneLang(seriesId: string): string | null {
+  const source = goneSource(seriesId);
+  if (!source) return null;
+  return mangaLang(source.lang);
 }
 
 /** A remote series' url (its copies, one after another, a | between) without those on a source taken away; as it is when no other is left. */

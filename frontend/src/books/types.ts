@@ -111,6 +111,8 @@ export interface MangaBook {
   remote?: {
     name: string;
     series: string;
+    /** The series' url, its copies in it, to download its chapters by. */
+    url?: string;
     page: string | null;
     origin?: MangaKind | null;
     chapters: RemoteChapter[];

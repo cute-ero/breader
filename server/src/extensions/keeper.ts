@@ -36,7 +36,7 @@ const CHECK_EVERY_MS = 24 * 3_600_000;
 /** The states a worked one is approved from: never one the owner refused or a check turned off. */
 const APPROVABLE: ExtensionState[] = ['new', 'passed'];
 
-/** The packages of the sources taken away from everyone. */
+/** The packages of the sources taken away from everyone, one for each language a package has. */
 const GONE_PKGS: readonly string[] = GONE_SOURCES.map((s) => s.pkg);
 
 /** Approved as the store is copied: those that worked on 2026-12-05, and Breader's Default Sources. */

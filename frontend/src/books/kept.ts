@@ -4,6 +4,8 @@ import { flush } from '../data/sync';
 import { ApiError } from '../lib/api';
 import { mangadex, readMangaPrefs, sources } from '../lib/mangadex';
 import { filesOf, typeOf, type Page } from './manga';
+import { chapterPlace, copyFailed, siteFailed } from './down';
+import { chapterUp, wholeSeries } from './remote';
 import type { RemoteChapter } from './types';
 
 /*
@@ -26,9 +28,25 @@ interface Bytes { bytes: ArrayBuffer; type: string }
 /**
  * A series' chapters kept here, by chapter id: their pages, their size, and whether they're all in.
  * Their label and number, as saving them in order needs them without the laptop (not on those kept
- * before that was noted).
+ * before that was noted). from: the same chapter in another copy, its pages kept under that id, when
+ * its own copy was down.
  */
-export type Kept = Record<string, { pages: number; bytes: number; done: boolean; label?: string; number?: number | null }>;
+export type Kept = Record<string, { pages: number; bytes: number; done: boolean; label?: string; number?: number | null; from?: string }>;
+
+/** The id a chapter's pages are kept under: its own, or the one they came from. */
+export const keptUnder = (id: string, k: Kept[string]) => k.from ?? id;
+
+/**
+ * A chapter downloaded here, as it's read: the id its pages are kept under, and how many. Downloaded
+ * as itself, or its pages taken for another copy's chapter. Null when it isn't here.
+ */
+export function keptAs(note: Kept, id: string): { id: string; pages: number } | null {
+  const own = note[id];
+  if (own?.done) return { id: keptUnder(id, own), pages: own.pages };
+  const taken = Object.values(note).find((k) => k.done && k.from === id);
+  if (taken) return { id, pages: taken.pages };
+  return null;
+}
 
 const pageKey = (chapter: string, n: number) => `${chapter}:${n}`;
 const cbzKey = (chapter: string) => `cbz:${chapter}`;
@@ -170,7 +188,7 @@ export interface Keeping {
   of: number;
 }
 
-let queue: Array<{ series: string; chapter: RemoteChapter }> = [];
+let queue: Array<{ series: string; chapter: RemoteChapter; url?: string }> = [];
 let now: Keeping | null = null;
 /** The last trouble keeping each series' chapters. */
 const failedOf = new Map<string, string>();
@@ -192,11 +210,79 @@ const missedIds = new Map<string, string>();
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((l) => l());
 
+/** A chapter's pages from one copy, one by one, until it's cut off: how many it has, and those in. */
+async function bring(series: string, chapter: RemoteChapter, from: RemoteChapter, cut: () => boolean, store: NonNullable<typeof db>): Promise<{ pages: number; got: Blob[] }> {
+  // A source's chapter not opened yet: counted first.
+  let { pages } = from;
+  if (!pages && onSource(from.id)) pages = await countPages(from.id);
+  if (!pages) throw new Error(`${chapter.label} has no pages to keep.`);
+  await dropOthers(series, chapter.id, from.id, store);
+  await editNote(series, (n) => {
+    n[chapter.id] = { ...noteFor(chapter, from, pages), bytes: n[chapter.id]?.bytes ?? 0, done: false };
+  });
+  now = { series, chapter: chapter.id, label: chapter.label, done: 0, of: pages };
+  tell();
+  const got: Blob[] = [];
+  for (let n = 0; n < pages; n++) {
+    if (cut()) break;
+    let blob = await keptPage(from.id, n);
+    if (!blob) {
+      // Once more, then it waits for another try.
+      const get = () => fetchPage(from.id, n);
+      blob = await get().catch(get);
+      await set(pageKey(from.id, n), { bytes: await blob.arrayBuffer(), type: blob.type } satisfies Bytes, store);
+    }
+    got.push(blob);
+    now = { ...now, done: n + 1 };
+    tell();
+  }
+  return { pages, got };
+}
+
+/** What's noted of a chapter however much of it is in: its label and number, its pages, and the copy they're from when not its own. */
+function noteFor(chapter: RemoteChapter, from: RemoteChapter, pages: number): Pick<Kept[string], 'pages' | 'label' | 'number' | 'from'> {
+  const noted = { pages, label: chapter.label, number: chapter.number };
+  if (from.id === chapter.id) return noted;
+  return { ...noted, from: from.id };
+}
+
+/** Lets go of the pages a chapter had from another copy than this one, so the two are never mixed. */
+async function dropOthers(series: string, chapter: string, from: string, store: NonNullable<typeof db>) {
+  const was = (await noteOf(series))[chapter];
+  if (!was) return;
+  const files = keptUnder(chapter, was);
+  if (files !== from) await dropPages(files, was.pages, store);
+}
+
+/** The copy to take a chapter from; its own when its series' copies aren't known. */
+async function copyFor(chapter: RemoteChapter, url: string | undefined): Promise<RemoteChapter> {
+  if (!url) return chapter;
+  return chapterUp(url, chapter);
+}
+
+/** A chapter's pages from its own copy, or from the next best each time one's site won't send them. */
+async function bringFromBest(series: string, chapter: RemoteChapter, url: string | undefined, cut: () => boolean, store: NonNullable<typeof db>) {
+  const tried = new Set<string>();
+  let from = await copyFor(chapter, url);
+  for (;;) {
+    tried.add(from.id);
+    try {
+      return { from, ...(await bring(series, chapter, from, cut, store)) };
+    } catch (e) {
+      const place = chapterPlace(from.id);
+      if (!place || !siteFailed(e)) throw e;
+      copyFailed(e, place);
+      from = await copyFor(chapter, url);
+      if (tried.has(from.id)) throw e;
+    }
+  }
+}
+
 async function run() {
   if (now || !db) return;
   const store = db;
   while (queue.length && !stopped) {
-    const { series, chapter } = queue.shift()!;
+    const { series, chapter, url } = queue.shift()!;
     // Under way from the moment it leaves the queue, so it's never shown as neither.
     now = { series, chapter: chapter.id, label: chapter.label, done: 0, of: chapter.pages };
     tell();
@@ -204,35 +290,12 @@ async function run() {
     try {
       const note = await noteOf(series);
       if (note[chapter.id]?.done) continue;
-      // A source's chapter not opened yet: counted first.
-      let pages = chapter.pages;
-      if (!pages && onSource(chapter.id)) pages = await countPages(chapter.id);
-      if (!pages) throw new Error(`${chapter.label} has no pages to keep.`);
-      now = { ...now, of: pages };
-      const label = { label: chapter.label, number: chapter.number };
-      await editNote(series, (n) => {
-        n[chapter.id] = { pages, bytes: n[chapter.id]?.bytes ?? 0, done: false, ...label };
-      });
-      tell();
-      const got: Blob[] = [];
       const cut = () => stopped || dropped === chapter.id;
-      for (let n = 0; n < pages; n++) {
-        if (cut()) break;
-        let blob = await keptPage(chapter.id, n);
-        if (!blob) {
-          // Once more, then it waits for another try.
-          const get = () => fetchPage(chapter.id, n);
-          blob = await get().catch(get);
-          await set(pageKey(chapter.id, n), { bytes: await blob.arrayBuffer(), type: blob.type } satisfies Bytes, store);
-        }
-        bytes += blob.size;
-        got.push(blob);
-        now = { ...now, done: n + 1 };
-        tell();
-      }
+      const { from, pages, got } = await bringFromBest(series, chapter, url, cut, store);
+      for (const blob of got) bytes += blob.size;
       const letGoOf = () => gone.has(series) || goneChapters.has(chapter.id);
       if (letGoOf()) {
-        await dropPages(chapter.id, pages, store);
+        await dropPages(from.id, pages, store);
         await editNote(series, (n) => {
           delete n[chapter.id];
         });
@@ -241,8 +304,8 @@ async function run() {
       // All in: packed into the CBZ, and the pages kept one by one, for stopping and starting again, let go.
       const whole = !cut();
       if (whole) {
-        bytes = await pack(chapter.id, got, store);
-        await dropPages(chapter.id, pages, store);
+        bytes = await pack(from.id, got, store);
+        await dropPages(from.id, pages, store);
       }
       // Let go of while it was packed: what it packed goes too, never noted as kept.
       let goneWhilePacked = false;
@@ -252,11 +315,13 @@ async function run() {
           delete n[chapter.id];
           return;
         }
-        n[chapter.id] = { pages, bytes, done: whole, ...label };
+        // The same pages noted under their own id, as when they were downloaded in the reader: noted once.
+        if (from.id !== chapter.id) delete n[from.id];
+        n[chapter.id] = { ...noteFor(chapter, from, pages), bytes, done: whole };
       });
       if (goneWhilePacked) {
-        await del(cbzKey(chapter.id), store).catch(() => {});
-        opened.delete(chapter.id);
+        await del(cbzKey(from.id), store).catch(() => {});
+        opened.delete(from.id);
         continue;
       }
       missedOf.delete(series);
@@ -309,16 +374,17 @@ export const FULL = 'This device is out of room. Save what’s downloaded as a C
 
 /**
  * Keeps these chapters of a series here, after any already being kept. A source's chapter not
- * opened yet (no pages) is counted when its turn comes.
+ * opened yet (no pages) is counted when its turn comes. url: the series', so one whose copy is down
+ * comes from the next best.
  */
-export function keepChapters(series: string, chapters: RemoteChapter[]) {
+export function keepChapters(series: string, chapters: RemoteChapter[], url?: string) {
   failedOf.delete(series);
   full = false;
   const queued = new Set(queue.map((q) => q.chapter.id));
   for (const c of chapters) {
     if (!(c.pages > 0 || onSource(c.id)) || queued.has(c.id) || stillComing(c.id)) continue;
     missedIds.delete(c.id);
-    queue.push({ series, chapter: c });
+    queue.push({ series, chapter: c, url });
     queued.add(c.id);
   }
   tell();
@@ -374,19 +440,19 @@ export async function letGo(series: string, chapters?: string[]) {
   }
   // Marked as not kept first, so they never open while their files go, and are still noted (to let
   // go of again) if the page closes before they're gone.
-  const going: Array<{ id: string; pages: number }> = [];
+  const going: Array<{ id: string; files: string; pages: number }> = [];
   await editNote(series, (note) => {
     for (const [id, c] of Object.entries(note)) {
       if (chapters && !chapters.includes(id)) continue;
-      going.push({ id, pages: c.pages });
+      going.push({ id, files: keptUnder(id, c), pages: c.pages });
       c.done = false;
     }
   });
-  for (const c of going) opened.delete(c.id);
+  for (const c of going) opened.delete(c.files);
   tell();
   for (const c of going) {
-    await dropPages(c.id, c.pages, store);
-    await del(cbzKey(c.id), store).catch(() => {});
+    await dropPages(c.files, c.pages, store);
+    await del(cbzKey(c.files), store).catch(() => {});
   }
   await editNote(series, (note) => {
     for (const c of going) {
@@ -420,6 +486,48 @@ function editNote(series: string, change: (note: Kept) => void): Promise<void> {
   });
   noteEdits = edit.catch(() => {});
   return edit;
+}
+
+/** Waits until no chapter of a series is coming or waiting. */
+function doneKeeping(series: string): Promise<void> {
+  return new Promise((done) => {
+    const look = () => {
+      const { now: coming, queued } = keepingOf(series);
+      if (coming || queued) return;
+      off();
+      done();
+    };
+    const off = onKeeping(look);
+    look();
+  });
+}
+
+/**
+ * A series read from another copy from now on (`url`, kept under `key`; under `was` until now): what's
+ * downloaded goes by that copy's chapters, by their numbers, so each stays on its row. One that copy
+ * hasn't got stays by its own id. Left behind, sweepKept would let go of them all.
+ */
+export async function moveKept(was: string, key: string, url: string) {
+  await doneKeeping(was);
+  const had = await noteOf(was);
+  if (Object.keys(had).length === 0) return;
+  const now = await wholeSeries(url).catch(() => null);
+  const moved: string[] = [];
+  await editNote(key, (note) => {
+    for (const [id, k] of Object.entries(had)) {
+      const same = now?.chapters.find((c) => c.number !== null && c.number === k.number);
+      const to = same?.id ?? id;
+      // Downloaded from this copy too: that one does.
+      if (note[to]) continue;
+      if (to === id) note[to] = k;
+      else note[to] = { ...k, from: keptUnder(id, k) };
+      moved.push(id);
+    }
+  });
+  await editNote(was, (note) => {
+    for (const id of moved) delete note[id];
+  });
+  tell();
 }
 
 /** Series no longer in the library let go of what they kept. */

@@ -14,11 +14,21 @@ const LONGEST_WAIT_MS = 30_000;
 /** What Chrome, Safari and Firefox say when a fetch got no answer. */
 const NO_ANSWER = ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.'];
 
+/** A failure told in the reader's words, which may come later if what was behind it (`why`) may. */
+export class FailedOf extends Error {
+  readonly why: unknown;
+  constructor(message: string, why: unknown) {
+    super(message);
+    this.why = why;
+  }
+}
+
 /** Whether what failed like this may come later: nobody answered, or a server had trouble of its own. */
 export function canComeBack(err: unknown): boolean {
   if (err instanceof OfflineError) return true;
   if (err instanceof ApiError) return err.status >= 500 || err.status === 429;
   if (isFailedPiece(err)) return true;
+  if (err instanceof FailedOf) return canComeBack(err.why);
   return err instanceof TypeError && NO_ANSWER.includes(err.message);
 }
 

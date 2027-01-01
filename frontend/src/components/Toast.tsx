@@ -22,6 +22,8 @@ export interface ToastMessage {
   room?: string;
   /** Offers Check: it goes as Check opens, and once nothing is left to check. */
   check?: boolean;
+  /** Says no copy of a series opened: it goes as soon as a book does. */
+  notOpened?: boolean;
 }
 
 const SHOW_MS = 2600;

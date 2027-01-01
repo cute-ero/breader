@@ -1,4 +1,5 @@
-import { ApiError } from '../lib/api';
+import { ApiError, OfflineError } from '../lib/api';
+import { canComeBack } from '../lib/keepTrying';
 import { sources } from '../lib/mangadex';
 import { isGone } from '@breader/shared/extensions';
 import type { Remote } from './remote';
@@ -22,6 +23,10 @@ let known: { at: number; places: Set<string> } | null = null;
 let asking: Promise<Set<string>> | null = null;
 /** Copies whose page the site didn't send here, by when. */
 const failedHere = new Map<string, number>();
+/** Something else going wrong with a page this many times running is its copy's doing too. */
+const MOST_FAILS = 4;
+/** How many times each page failed of something other than its site being away. */
+const failsOf = new Map<string, number>();
 
 /** The copies down, by their series' ids: the server's list and those failed here. fresh: asked again now, unless just asked. */
 export async function downPlaces(fresh = false, now = Date.now()): Promise<Set<string>> {
@@ -60,6 +65,7 @@ export function forgetDown() {
   movedOff.clear();
   readingNow.clear();
   failedHere.clear();
+  failsOf.clear();
 }
 
 /** The copy a source's chapter is read in: sw:<source>:<address>:<chapter> → sw:<source>:<address>. */
@@ -75,7 +81,7 @@ const isGoneCopy = (r: Remote) => r.kind === 'source' && isGone(r.id);
 
 function isDown(r: Remote, down: Set<string>): boolean {
   if (isGoneCopy(r)) return true;
-  return r.kind === 'source' && down.has(r.id);
+  return down.has(r.key);
 }
 
 /**
@@ -105,10 +111,38 @@ export function siteFailed(e: unknown): boolean {
   return false;
 }
 
-/** The event a reader hears when the series it's showing should be read from another copy now. */
+/** What fails the same whichever copy is asked: home away, no manga on that server, the reader's 18+ off. */
+const ANY_COPY = new Set(['laptop_off', 'manga_off', 'manga_adult']);
+
+/** Whether another copy may bring what this one couldn't: not when this device or Breader itself is what's away. */
+export function copysFault(e: unknown): boolean {
+  if (e instanceof ApiError) return !ANY_COPY.has(e.code) && (e.status >= 500 || e.status === 404 || e.status === 422);
+  if (e instanceof OfflineError) return false;
+  // No answer to a fetch, or a piece of the app that didn't load.
+  return !canComeBack(e);
+}
+
+/** A copy that couldn't bring what was asked of it: down here from now on when that's its site's doing. */
+export function copyFailed(e: unknown, place: string) {
+  if (siteFailed(e)) failedHere.set(place, Date.now());
+}
+
+/** Whether what went wrong with a page puts its copy down: its site is away, or the page has failed again and again, whatever of. */
+function failedForGood(e: unknown, page: string): boolean {
+  if (siteFailed(e)) return true;
+  if (!copysFault(e)) return false;
+  const fails = (failsOf.get(page) ?? 0) + 1;
+  failsOf.set(page, fails);
+  return fails >= MOST_FAILS;
+}
+
+/** The event a reader hears when the series it's showing should be read from another copy now: `{ key, others }`. */
 export const COPY_DOWN = 'breader:copy-down';
 
-/** The event the app hears to load the open series again from its next best copy, in place: `{ pos }`. */
+/**
+ * The event the app hears to load the open series again from its next best copy, in place: `{ pos,
+ * others }`. others: every copy it knows is down, so one found elsewhere.
+ */
 export const SWAP_COPY = 'breader:swap-copy';
 
 /** The copy whose page failed and moved each series on, by the series' key, till it opens again. */
@@ -123,24 +157,26 @@ export function readingFrom(where: Remote, reading: Remote) {
 }
 
 /**
- * A page failed: when its copy is down and the series would be read otherwise now, the reader is
- * told (COPY_DOWN, with the series' key) to open it again where it is.
+ * A page failed: when its copy is down, the reader is told (COPY_DOWN, with the series' key) to open
+ * it again where it is, from its next best copy, or from one found elsewhere when none it knows is up.
+ * n: the page, or null for how many its chapter has.
  */
-export async function pageFailed(e: unknown, chapterId: string, where: Remote, reading: Remote) {
-  if (!siteFailed(e)) return;
+export async function pageFailed(e: unknown, chapterId: string, n: number | null, where: Remote, reading: Remote) {
   // A page of a copy the series has moved off already (still on its way when it moved): nothing to do.
   if (readingNow.get(where.key) !== copiesOf(reading)) return;
-  // Its copy is down from now on, here at once and on the server too (it marked it as it failed).
+  if (!failedForGood(e, `${chapterId} ${n}`)) return;
+  // Its copy is down from now on, here at once and on the server too when it's its site (it marked it as it failed).
   const place = chapterPlace(chapterId);
   if (place) failedHere.set(place, Date.now());
   const down = await downPlaces(!place);
   if (readingNow.get(where.key) !== copiesOf(reading)) return;
   const { read } = readFrom(where, down);
-  if (copiesOf(read) === copiesOf(reading)) return;
+  const others = isDown(read, down);
+  if (!others && copiesOf(read) === copiesOf(reading)) return;
   // Moving on now: the next failures of these copies, as it moves, move it no further.
   readingNow.delete(where.key);
   if (place) movedOff.set(where.key, place);
-  window.dispatchEvent(new CustomEvent(COPY_DOWN, { detail: { key: where.key } }));
+  window.dispatchEvent(new CustomEvent(COPY_DOWN, { detail: { key: where.key, others } }));
 }
 
 /** The copy a page failed in that moved the series on, once, as it opens again (null: none). */

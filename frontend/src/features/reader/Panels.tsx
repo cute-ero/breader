@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { keepChapters, letGo, stopKeeping, useKept } from '../../books/kept';
+import { keepChapters, keptAs, letGo, stopKeeping, useKept } from '../../books/kept';
 import type { LoadedBook, MangaBook, TocItem } from '../../books/types';
 import { duration, minutesFor } from '../../lib/format';
 import { IconCheck } from '../../components/icons';
@@ -19,7 +19,7 @@ import type { Elements } from '../../lib/elements';
 function Offline({ remote, at, kept, now, queued, failed, full }: { remote: NonNullable<MangaBook['remote']>; at: number } & ReturnType<typeof useKept>) {
   const hosted = remote.chapters.filter((c) => c.pages > 0);
   const from = Math.max(0, hosted.findIndex((c) => c.first + c.pages > at));
-  const next = hosted.slice(from, from + 5).filter((c) => !kept[c.id]?.done);
+  const next = hosted.slice(from, from + 5).filter((c) => !keptAs(kept, c.id));
   const done = Object.values(kept).filter((k) => k.done);
   const mb = Math.max(1, Math.round(done.reduce((n, k) => n + k.bytes, 0) / 1_000_000));
   const text = now
@@ -38,7 +38,7 @@ function Offline({ remote, at, kept, now, queued, failed, full }: { remote: NonN
         {now ? (
           <button type="button" onClick={stopKeeping}>Stop</button>
         ) : next.length > 0 && (
-          <button type="button" onClick={() => keepChapters(remote.series, next)}>{next.length === 1 ? `Download ${next[0].label}` : `Download the next ${next.length}`}</button>
+          <button type="button" onClick={() => keepChapters(remote.series, next, remote.url)}>{next.length === 1 ? `Download ${next[0].label}` : `Download the next ${next.length}`}</button>
         )}
         {!now && done.length > 0 && <button type="button" onClick={() => void letGo(remote.series)}>Remove downloads</button>}
       </span>

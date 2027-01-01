@@ -165,6 +165,8 @@ function fakeSuwayomi() {
     noPictures: false,
     /** Series whose pictures the site won't send, by id: Suwayomi answers 503, as Atsumaru's did. */
     deadPictures: new Set<number>(),
+    /** Series whose chapters' pages the site won't list, by id, as MangaFire's did. */
+    deadLists: new Set<number>(),
     perPage: 20,
     /**
      * Whether Suwayomi has every series and chapter already. Without, only those it found, by a
@@ -285,6 +287,7 @@ function fakeSuwayomi() {
       calls.push({ op: 'pages' });
       const manga = Math.floor(v.id / 1000);
       if (seriesById(manga)?.now) return refuse('Refresh manga');
+      if (state.deadLists.has(manga)) return refuse('HTTP error 403');
       return { data: { fetchChapterPages: { pages: [0, 1, 2].map((p) => `/api/v1/manga/${manga}/chapter/${v.id}/page/${p}`) } } };
     }
     return refuse('Unknown query');
@@ -1054,6 +1057,43 @@ describe('a copy whose page fails', () => {
     expect((await b.get(page(7, 1))).status).toBe(200);
   });
 
+  it('is down for everyone when its site won’t say how many pages a chapter has', async () => {
+    const { b, sw, manga } = await reading();
+    const count = (series: number, chapter: number) => `/v1/manga/source/chapter/${cid(series, chapter)}`;
+    sw.state.deadLists.add(7);
+    // Listed before its site stopped: still said, and nothing's down for it.
+    expect((await b.get(count(7, 7000))).body).toEqual({ pages: 3 });
+    expect(await manga.down.places()).toEqual([]);
+    expect((await b.get(count(7, 7001))).body.code).toBe('manga_source_down');
+    expect(await manga.down.places()).toEqual([sid(7)]);
+  });
+
+  it('isn’t down for a count that fails as Suwayomi itself is away', async () => {
+    const { b, sw, manga } = await reading();
+    sw.state.refused = true;
+    expect((await b.get(`/v1/manga/source/chapter/${cid(7, 7001)}`)).body.code).toBe('manga_engine_away');
+    expect(await manga.down.places()).toEqual([]);
+  });
+
+  it('comes back only once its site sends a page again, not for one kept here from before', async () => {
+    const { b, sw, manga } = await reading();
+    sw.state.deadLists.add(7);
+    await b.get(`/v1/manga/source/chapter/${cid(7, 7001)}`);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 61 * MIN);
+      // Its first chapter's page is on disk, its list kept.
+      await manga.checkDown();
+      expect(await manga.down.places()).toEqual([sid(7)]);
+      sw.state.deadLists.clear();
+      vi.setSystemTime(Date.now() + 61 * MIN);
+      await manga.checkDown();
+      expect(await manga.down.places()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps a copy down from well before Suwayomi went away', async () => {
     const { b, sw, manga } = await reading();
     sw.state.deadPictures.add(7);
@@ -1384,7 +1424,7 @@ describe('a chapter its site gives another address', () => {
       sw.state.deadPictures.clear();
       series.now = series.uploads;
       vi.setSystemTime(Date.now() + 61 * MIN);
-      await manga.down.check((chapter, n) => manga.sourcePage(chapter, n, true), async () => []);
+      await manga.checkDown();
       expect(await manga.down.places()).toEqual([]);
     } finally {
       vi.useRealTimers();

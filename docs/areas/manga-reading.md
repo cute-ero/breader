@@ -30,13 +30,23 @@ won't load: [servers.md](servers.md).
 
 ## A copy that's down
 
-- A copy whose site won't send its first picture is down for everyone (`manga:v1:down`, `server/src/manga/down.ts`,
-  `GET /manga/down`): its pages fail at once (`manga_down`), and home's copy 0 tries one page an hour till it comes.
+- A copy whose site won't send its first picture, or say how many pages a chapter has, is down for everyone
+  (`manga:v1:down`, `server/src/manga/down.ts`, `GET /manga/down`): its pages fail at once (`manga_down`), and home's
+  copy 0 asks its site for one page an hour, whatever's kept of it (`checkDown`, `tryPage`), till it comes.
 - A dead page whose list was asked within a minute fails at once, never asked twice (`LISTED_FRESH_MS`,
   `suwayomi.ts`).
 - The app reads the next best copy instead of one that's down (`readFrom`, `books/down.ts`), from the first failed
   page on this device: the reader swaps in place, no loader (`SWAP_COPY`, App.tsx), once, with one thin toast naming
-  both (`useCopyDown`).
+  both (`useCopyDown`). A page failing 4 times running of anything else is its copy's doing too (`failedForGood`).
+- A series opens from whichever copy can be read: those up, then those down (`openRemote`, `books/remote.ts`), then ones
+  found elsewhere in its own language, the walk's places first, then a search, once in 5 minutes (`openAnyCopy`,
+  `features/manga/anyCopy.ts`; added to its url, the last ones it had making room past `MOST_COPIES`, as the server
+  takes no longer one). Only when this device or Breader is away is no other tried (`copysFault`).
+  With every copy it knows down as it's read, one found elsewhere takes its place too (`others`).
+- While a copy is down, those left that end before the chapter asked for are passed over (`endBefore`). One no copy has
+  yet (a list's next chapter) opens its own copy at the end of what there is.
+- None of them opening, the note offers Next copy: they're all tried again at once in the reader, then by themselves till
+  one opens (`openNextCopy`, App.tsx). It never opens at the chapter before the one asked for.
 - A page that fails shows its loader and is asked again by itself (2 s, doubling to 30 s); readers never get Try
   again.
 - What Browse, Sources, Public, Download, Revisit and Check couldn't get is asked for again the same way as a page
@@ -64,3 +74,6 @@ won't load: [servers.md](servers.md).
 - A series' page downloads chapters to read offline (`books/kept.ts`): each row's button (download, ring while it
   comes, tick to remove, retry), or Download chapters to pick many, Shift-click for a run (`features/manga/keep.ts`,
   `KeepButton.tsx`).
+- A chapter whose copy is down downloads from the next best, its pages under that copy's chapter id (`bringFromBest`,
+  `Kept`'s `from`), never two copies' mixed. A series read from another copy from now on takes its downloads with it
+  (`moveKept`, App.tsx), each on the row of its number.

@@ -38,11 +38,14 @@ export const Source = z.enum(['file', 'sample', 'remote']);
  */
 const REMOTE_COPY = String.raw`(mangadex:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[a-z]{2,3}(-[a-z]{2,3})?)?|sw:\d{1,20}:[\w-]{1,400}|sw:[1-9]\d{0,9})(#[\w%.~!*'()-]{1,1000})?`;
 
+/** The copies a remote book's url may have, its own counted. */
+export const MOST_COPIES = 8;
+
 /**
  * A remote book's url: its copy, then up to seven more after a | each, for the chapters it hasn't
  * got (books/remote.ts withAlso).
  */
-export const REMOTE_URL = new RegExp(`^${REMOTE_COPY}(\\|${REMOTE_COPY}){0,7}$`);
+export const REMOTE_URL = new RegExp(`^${REMOTE_COPY}(\\|${REMOTE_COPY}){0,${MOST_COPIES - 1}}$`);
 
 export const Position = z.object({
   section: z.number().int().nonnegative(),

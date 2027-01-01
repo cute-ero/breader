@@ -1,4 +1,4 @@
-import { keptCbz, keptPage, pageName, type Kept } from './kept';
+import { keptCbz, keptPage, keptUnder, pageName, type Kept } from './kept';
 import { byPage } from './manga';
 import { makePdf } from './pdfOut';
 import { wholeSeries } from './remote';
@@ -36,11 +36,11 @@ export async function chaptersOf(url: string | undefined, kept: Kept): Promise<C
     } catch {
       // Not told, so by the order kept.
     }
-    const rows = done.map(([id, k], i) => ({ id, label: k.label ?? order.get(id)?.label ?? `Chapter ${i + 1}`, pages: k.pages, at: order.get(id)?.at ?? Infinity }));
+    const rows = done.map(([id, k], i) => ({ id: keptUnder(id, k), label: k.label ?? order.get(id)?.label ?? `Chapter ${i + 1}`, pages: k.pages, at: order.get(id)?.at ?? Infinity }));
     return rows.sort((a, b) => a.at - b.at);
   }
   return done
-    .map(([id, k]) => ({ id, label: k.label!, pages: k.pages, number: k.number ?? Infinity }))
+    .map(([id, k]) => ({ id: keptUnder(id, k), label: k.label!, pages: k.pages, number: k.number ?? Infinity }))
     .sort((a, b) => a.number - b.number);
 }
 

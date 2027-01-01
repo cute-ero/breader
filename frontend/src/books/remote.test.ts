@@ -33,7 +33,7 @@ vi.mock('../lib/mangadex', () => ({
 }));
 vi.mock('../lib/store', () => ({ store: { get: async () => undefined, set: async () => {} } }));
 vi.mock('../lib/api', () => ({ ApiError: class ApiError extends Error {}, OfflineError: class OfflineError extends Error {} }));
-vi.mock('./kept', () => ({ countPages: async () => PAGES, keptNote: async () => ({}), pageFor: async () => new Blob() }));
+vi.mock('./kept', () => ({ countPages: async () => PAGES, keptAs: () => null, keptNote: async () => ({}), pageFor: async () => new Blob() }));
 vi.stubGlobal('window', new EventTarget());
 
 const { openRemote, remoteCover, wholeSeries } = await import('./remote');
@@ -89,6 +89,19 @@ describe('a series from MangaDex, all of it open', () => {
     expect(book.progressAt!(block(3))).toBe(1);
     // An extra comes after the numbered chapters, and says how many came before it.
     expect(book.readBefore!({ section: 41, block: 0, offset: 0 })).toBe(2);
+  });
+});
+
+describe('a series from MangaDex with nothing to read there', () => {
+  const DEX = 'mangadex:12345678-1234-1234-1234-123456789012';
+
+  it('says why, when it has no other copy', async () => {
+    const whole = list;
+    list = whole.map((c) => ({ ...c, pages: 0, external: 'https://publisher.example' }));
+    await expect(openRemote(rec(DEX))).rejects.toThrow('publisher’s own site');
+    list = [];
+    await expect(openRemote(rec(DEX))).rejects.toThrow('MangaDex has no chapters');
+    list = whole;
   });
 });
 

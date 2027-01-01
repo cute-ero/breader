@@ -75,8 +75,8 @@ export async function pretendManga(context: BrowserContext, s: Series) {
   });
 }
 
-/** A library made through the API with this series in it, paused; gives its key and the series' id there. */
-export async function libraryWith(page: Page, s: Series): Promise<{ key: string; bookId: string }> {
+/** A library made through the API with this series in it, paused, read from `url`; gives its key and the series' id there. */
+export async function libraryWith(page: Page, s: Series, url = `mangadex:${s.id}`): Promise<{ key: string; bookId: string }> {
   const key = newLibraryKey();
   const bookId = `b${randomUUID().replaceAll('-', '').slice(0, 16)}`;
   const request = page.context().request;
@@ -84,7 +84,7 @@ export async function libraryWith(page: Page, s: Series): Promise<{ key: string;
   const made = await request.post(`${API}/v1/libraries`, { headers, data: { libraryId: randomUUID(), key } });
   if (!made.ok()) throw new Error(await made.text());
   const book = {
-    id: bookId, title: s.title, author: 'Someone', format: 'CBZ', source: 'remote', url: `mangadex:${s.id}`, shared: false,
+    id: bookId, title: s.title, author: 'Someone', format: 'CBZ', source: 'remote', url, shared: false,
     addedAt: Date.now() - DAY, words: 0, color: 'rose', progress: 0, line: '', lastOpened: Date.now() - DAY, adult: false,
   };
   const mutations = [

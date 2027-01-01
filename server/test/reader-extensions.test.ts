@@ -290,9 +290,9 @@ describe('the keeper', () => {
     expect(stateOf(pkgOf('untried'))).toBe('new');
   });
 
-  it('approves the 422 left of those that read through to pictures on 2026-12-05', () => {
-    expect(WORKED_2026_12_05).toHaveLength(422);
-    expect(new Set(WORKED_2026_12_05).size).toBe(422);
+  it('approves the 421 left of those that read through to pictures on 2026-12-05', () => {
+    expect(WORKED_2026_12_05).toHaveLength(421);
+    expect(new Set(WORKED_2026_12_05).size).toBe(421);
   });
 
   it('installs every approved one ahead, added by a library or not, and never one not approved', async () => {
@@ -584,6 +584,13 @@ describe('the fallback and the core', () => {
     expect(await keepInstalled(db, home.client, new Date(), gone, gone)).toEqual({ installed: [], removed: [] });
     const sources = await readerSources(db)();
     expect(readersOwn(gone, sources)).toEqual(new Set());
+  });
+
+  it('takes every source on the list of those gone off home, each once however many languages it has', async () => {
+    const pkgs = [...new Set(GONE_SOURCES.map((s) => s.pkg))];
+    const home = fakeSuwayomi(pkgs.map((pkgName, i) => storeEntry(`gone${i}`, { pkgName, isInstalled: true })));
+    expect(await keepInstalled(db, home.client, new Date(), [])).toEqual({ installed: [], removed: pkgs });
+    expect(home.installed.size).toBe(0);
   });
 
   it('never approves or lists as a default a source gone for everyone', () => {

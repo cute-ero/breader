@@ -7,6 +7,7 @@ import type { ToastMessage } from '../../components/Toast';
 /*
  * A series whose copy stopped answering while it's read (books/down.ts): its next best copy takes its
  * place where the reader is, with no loader (SWAP_COPY, App.tsx), and says so once, in the reader's toast.
+ * With every copy it knows down, one found elsewhere does.
  */
 
 /** The toast's id, apart from the reader's other toasts. */
@@ -30,12 +31,12 @@ export function useCopyDown(book: LoadedBook, record: BookRecord, here: RefObjec
     const key = remoteOf(record.url)?.key;
     if (!key) return;
     const onDown = (e: Event) => {
-      const said = (e as CustomEvent<{ key?: string }>).detail?.key;
+      const { key: said, others } = (e as CustomEvent<{ key?: string; others?: boolean }>).detail;
       if (said !== key || moved.current) return;
       const pos = here.current;
       if (!pos) return;
       moved.current = true;
-      window.dispatchEvent(new CustomEvent(SWAP_COPY, { detail: { pos } }));
+      window.dispatchEvent(new CustomEvent(SWAP_COPY, { detail: { pos, others } }));
     };
     window.addEventListener(COPY_DOWN, onDown);
     return () => window.removeEventListener(COPY_DOWN, onDown);

@@ -383,14 +383,17 @@ function SeriesPage({ found: start, prefs: asked, recordOf, placeOf, onRead, onK
 
   // Read from here before every copy was measured, in this language: once they are, the record goes
   // to the best copy, and the book opens from it the next time, at the next chapters (books/load.ts).
-  const readIn = useRef<string | null>(null);
+  // Each best copy is given once: what's found elsewhere as the book opens (anyCopy.ts) stays in its url.
+  const readAs = useRef<{ lang: string; url: string } | null>(null);
+  const pickedUrl = withAlso(urlOf(shown, group, lang), also);
   const read = (a: About, from: Position | undefined) => {
-    readIn.current = lang;
+    readAs.current = { lang, url: pickedUrl };
     return onRead(a, pickedNow, had, from, rect());
   };
-  const pickedUrl = withAlso(urlOf(shown, group, lang), also);
   useEffect(() => {
-    if (!settled || !had || readIn.current !== lang) return;
+    if (!settled || !had || readAs.current?.lang !== lang) return;
+    if (readAs.current.url === pickedUrl) return;
+    readAs.current.url = pickedUrl;
     if (had.url === pickedUrl) return;
     onBetter(had, pickedNow);
     // The copy picked, by its url.
@@ -532,7 +535,7 @@ function SeriesPage({ found: start, prefs: asked, recordOf, placeOf, onRead, onK
     // Kept for good, so the browser doesn't clear it to make room.
     void navigator.storage?.persist?.().catch(() => false);
     if (hadAt) {
-      keepChapters(hadAt.key, these);
+      keepChapters(hadAt.key, these, had?.url);
       return;
     }
     // Not in My manga yet: it goes in first, as what's kept of a series not in a library goes.
@@ -540,7 +543,7 @@ function SeriesPage({ found: start, prefs: asked, recordOf, placeOf, onRead, onK
     once(async () => {
       const rec = await onKeep(a, pickedNow);
       const key = remoteOf(rec.url)?.key;
-      if (key) keepChapters(key, these);
+      if (key) keepChapters(key, these, rec.url);
     });
   };
   const dropThese = (these: RemoteChapter[], fromKeyboard: boolean) => {
@@ -550,7 +553,7 @@ function SeriesPage({ found: start, prefs: asked, recordOf, placeOf, onRead, onK
     // Undo downloads them again, once they're gone, so what's left of them isn't taken for kept.
     const undo = async () => {
       await removing.catch(() => {});
-      keepChapters(key, these);
+      keepChapters(key, these, had?.url);
     };
     let text = `${plural(these.length, 'chapter')} removed from this device`;
     if (these.length === 1) text = `${these[0].label} removed from this device`;

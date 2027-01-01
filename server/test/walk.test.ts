@@ -84,7 +84,7 @@ function fakeManga() {
     coversFor: vi.fn(async () => {}),
     page: async () => ({}) as never,
     sourcePages: vi.fn(async (id: string) => { asked.push(`pages ${id}`); return 3; }),
-    sourcePage: async () => ({}) as never,
+    sourcePage: async () => ({}) as never, checkDown: async () => {},
     chapterPages: async () => 0,
     chapterPage: async () => ({}) as never,
     warm: async () => {},

@@ -4,8 +4,8 @@ import type { Store } from '../lib/cache.ts';
 
 /*
  * Copies whose pages stopped coming: a series on a source (sw:<source>:<address>) whose picture
- * the site didn't send (already tried twice, `page` in suwayomi.ts) is down for every reader at once,
- * kept in the shared store so every API copy knows. Its pages then fail at once (`manga_down`), and the app reads the series from its next best
+ * the site didn't send (already tried twice, `page` in suwayomi.ts), or that wouldn't say how many
+ * pages a chapter has, is down for every reader at once, kept in the shared store so every API copy knows. Its pages then fail at once (`manga_down`), and the app reads the series from its next best
  * copy (frontend books/down.ts). Pages kept on disk still come, as they never ask the site. Home's
  * leader tries one page of each an hour after it went down, then each hour, until it comes back: the
  * page that failed, then the first of another chapter its site lists now.
@@ -44,6 +44,8 @@ type Listed = (place: string) => Promise<string[]>;
 export interface Down {
   /** A picture fetched from the site, watched: thrown at once while its copy is down. */
   fetching<T>(chapterId: string, n: number, fetch: () => Promise<T>): Promise<T>;
+  /** Something else asked of the site for a chapter failed (how many pages it has): its copy is down too, when that's the site's doing. */
+  failed(chapterId: string, n: number, e: unknown): Promise<void>;
   /** The copies down now. */
   places(): Promise<string[]>;
   /**
@@ -183,7 +185,14 @@ export function makeDown(store: Store | null, now = () => Date.now()): Down {
     return { chapter: other, n: 0 };
   }
 
+  async function failed(chapterId: string, n: number, e: unknown) {
+    const place = placeOf(chapterId);
+    if (place && siteFailed(e)) await markDown(place, chapterId, n);
+  }
+
   return {
+    failed,
+
     async fetching(chapterId, n, fetch) {
       const place = placeOf(chapterId);
       if (!place) return fetch();
@@ -192,7 +201,7 @@ export function makeDown(store: Store | null, now = () => Date.now()): Down {
       try {
         return await fetch();
       } catch (e) {
-        if (siteFailed(e)) await markDown(place, chapterId, n);
+        await failed(chapterId, n, e);
         throw e;
       }
     },

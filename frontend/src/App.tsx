@@ -32,7 +32,7 @@ import { SWAP_COPY } from './books/down';
 import { recordFromBook } from './books/record';
 import { refusedWhy } from './books/refused';
 import { asKept, asOpen } from './books/pdf/kept';
-import { placeChapter, remoteCover, remoteOf, withAlso } from './books/remote';
+import { NotBrought, placeChapter, remoteCover, remoteOf, withAlso } from './books/remote';
 import type { BookEdit, BookRecord, LoadedBook, Position, ReadState } from './books/types';
 import { normColor } from './data/colors';
 import { canRemove, canShare, mixedCovers, mixedRecords, placeholderRecords, PREVIEW_MODES, sampleRecords, seriesRecords, type PreviewMode } from './data/library';
@@ -56,6 +56,7 @@ import { Gallery } from './features/gallery/Gallery';
 import { detectSeries, seriesKey, seriesNames } from './features/gallery/series';
 import { fillGaps, genreFor } from './features/gallery/fill';
 import { startView } from './features/gallery/shelving';
+import { openAnyCopy } from './features/manga/anyCopy';
 import { urlOf } from './features/manga/copies';
 import { CheckList } from './features/lists/CheckList';
 import { ConnectSync } from './features/lists/ConnectSync';
@@ -620,6 +621,17 @@ export default function App() {
     swept.current = true;
     void import('./books/kept').then((m) => m.sweepKept(haveSeries));
   }, [lib.ready, haveSeries]);
+  // A series read from another copy from now on, here or on another device, keeps its downloads.
+  const keyedAs = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [key, rec] of remoteSeries) {
+      const was = keyedAs.current.get(rec.id);
+      keyedAs.current.set(rec.id, key);
+      if (!was || was === key || !rec.url) continue;
+      const { url } = rec;
+      void import('./books/kept').then((m) => m.moveKept(was, key, url));
+    }
+  }, [remoteSeries]);
   const guessGenre = useCallback((b: Parameters<typeof genreFor>[1]) => genreFor([...everything.mine, ...everything.shelf], b), [everything]);
 
   /* Opening a book: the reader grows out of the card, then takes over. */
@@ -654,6 +666,13 @@ export default function App() {
     await flush();
   }, [ensureKey]);
 
+  /** A book opened; a series from whichever of its copies can be read, those found elsewhere too (features/manga/anyCopy.ts). */
+  const openRecord = useCallback((rec: BookRecord, at: Position | undefined, others = false): Promise<LoadedBook> => {
+    const found = foundOf(rec);
+    if (!found) return loadRecord(rec, at);
+    return openAnyCopy(rec, at, found, (url) => lib.setRemoteUrl(rec.id, url), others);
+  }, [lib]);
+
   /** Loads a book for the reader. null when it's no longer wanted; throws when it can't be loaded. */
   const load = useCallback(async (id: string, given?: BookRecord, at?: Position) => {
     const rec = given ?? recordById.get(id);
@@ -665,12 +684,16 @@ export default function App() {
       if (rec.source === 'remote') await ensureKey();
       // A series from a Suwayomi source opens a few chapters around its place. The reader's own code
       // comes with it, so the book opens once, with no second wait for that.
-      const both = await Promise.all([loadRecord(rec, at ?? lib.reads[id]?.pos), loadReader()]);
+      const both = await Promise.all([openRecord(rec, at ?? lib.reads[id]?.pos), loadReader()]);
       const book = both[0];
       // The reader went back while it was opening: nothing more to do with it.
       if (run !== openRun.current) return null;
       loadedId.current = id;
       setLoaded({ id, book });
+      setToast((t) => {
+        if (t?.notOpened) return null;
+        return t;
+      });
       // Its own shelf is the one to go back to, opened from a link or not.
       setCategory(categoryOf(rec));
       // Books added before they had a cover get one the first time they open.
@@ -685,15 +708,27 @@ export default function App() {
       if (reloadsForPiece(e)) return null;
       throw e;
     }
-  }, [recordById, lib, ensureKey]);
+  }, [recordById, lib, ensureKey, openRecord]);
 
-  const sayNotOpened = useCallback((rec: BookRecord | undefined, err: unknown) => {
+  /** How many times Next copy was pressed: each goes round a series' copies again at once. */
+  const [rounds, setRounds] = useState(0);
+  /** A series whose copies all failed, tried again one after another, where the reader was, till one opens (keepTrying, below). */
+  const openNextCopy = useCallback((id: string, at?: Position) => {
+    openRun.current += 1;
+    forget(id);
+    loadedId.current = null;
+    setLoaded(null);
+    setStartAt(at ? { id, pos: at } : null);
+    setRounds((n) => n + 1);
+    finishOpen(id);
+  }, [finishOpen]);
+
+  const sayNotOpened = useCallback((rec: BookRecord | undefined, err: unknown, at?: Position) => {
     let text = 'Couldn’t open this book.';
     if (err instanceof Error) text = err.message;
-    // A manga's site may be down or gone: its sheet lists its other copies.
-    if (rec?.source === 'remote') say(text, { action: { label: 'Other copies', run: () => chaptersOf(rec) } });
+    if (rec && err instanceof NotBrought) say(text, { action: { label: 'Next copy', run: () => openNextCopy(rec.id, at) }, notOpened: true });
     else say(text);
-  }, [say, chaptersOf]);
+  }, [say, openNextCopy]);
 
   /** The reader grows out of the card while the book loads, and takes over once both are done. */
   const growOpen = useCallback((rec: BookRecord, rect: DOMRect, at?: Position) => {
@@ -712,7 +747,7 @@ export default function App() {
       },
       (err) => {
         setOpening(null);
-        sayNotOpened(rec, err);
+        sayNotOpened(rec, err, at);
       },
     );
   }, [load, sayNotOpened]);
@@ -793,22 +828,24 @@ export default function App() {
     back();
   }, [back]);
 
+  /** The place a book is to open at, when that isn't where it was left. */
+  const startOf = (id: string): Position | undefined => {
+    if (startAt?.id !== id) return undefined;
+    return startAt.pos;
+  };
+
   /** Back from a book that broke, by its address or while read: where it was opened from. */
   const leaveBroken = (id: string, err: unknown) => {
     leaveLoading();
-    sayNotOpened(recordById.get(id), err);
+    sayNotOpened(recordById.get(id), err, startOf(id));
   };
 
   // A reader URL opened directly (or reloaded), or a book opened again at a chapter it hadn't got, loads
   // without the transition: tried again by itself while nobody answers (lib/keepTrying.ts).
   let addressed: string | null = null;
   if (route.name === 'read' && loaded?.id !== route.id && !opening && lib.ready && recordById.has(route.id)) addressed = route.id;
-  const openAddressed = useEffectEvent((id: string) => {
-    let at: Position | undefined = undefined;
-    if (startAt?.id === id) at = startAt.pos;
-    return load(id, undefined, at);
-  });
-  const waitAddressed = useEffectEvent((id: string, err: unknown) => sayNotOpened(recordById.get(id), err));
+  const openAddressed = useEffectEvent((id: string) => load(id, undefined, startOf(id)));
+  const waitAddressed = useEffectEvent((id: string, err: unknown) => sayNotOpened(recordById.get(id), err, startOf(id)));
   const dropAddressed = useEffectEvent((id: string, err: unknown) => leaveBroken(id, err));
   useEffect(() => {
     if (!addressed) return;
@@ -818,7 +855,7 @@ export default function App() {
       onBroken: (err) => dropAddressed(addressed, err),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addressed]);
+  }, [addressed, rounds]);
 
   /** For a dialog that broke, or whose code never came: it closes, and says so. */
   const whenBroken = (close: () => void) => () => {
@@ -861,15 +898,16 @@ export default function App() {
   }, [route, recordById]);
 
   // The open series' copy stopped answering (books/down.ts): its next best copy loads behind the page,
-  // then takes its place where the reader is, with no loader. If that fails too, it stays as it is.
+  // or with all it knows down one found elsewhere, then takes its place where the reader is, with no
+  // loader. If that fails too, it stays as it is.
   useEffect(() => {
     const onSwap = (e: Event) => {
-      const pos = (e as CustomEvent<{ pos?: Position }>).detail?.pos;
+      const { pos, others } = (e as CustomEvent<{ pos?: Position; others?: boolean }>).detail;
       const rec = route.name === 'read' ? recordById.get(route.id) : undefined;
       if (!pos || !rec) return;
       const run = openRun.current;
       forget(rec.id);
-      void loadRecord(rec, pos).then(
+      void openRecord(rec, pos, others).then(
         (book) => {
           if (run !== openRun.current) return;
           if (loadedId.current !== rec.id) return;
@@ -882,7 +920,7 @@ export default function App() {
     };
     window.addEventListener(SWAP_COPY, onSwap);
     return () => window.removeEventListener(SWAP_COPY, onSwap);
-  }, [route, recordById]);
+  }, [route, recordById, openRecord]);
 
   /** A series into My manga, read from the copy picked: its cover kept here, its genres from its tags. */
   const addNewSeries = useCallback(async (about: About, url: string, at?: number, found?: ListIds): Promise<BookRecord> => {

@@ -72,7 +72,7 @@ export function Download({ book }: { book: ShelfItem }) {
     if (plan?.state !== 'ready') return;
     // Kept for good, so the browser doesn't clear it to make room.
     void navigator.storage?.persist?.().catch(() => false);
-    keepChapters(plan.key, left);
+    keepChapters(plan.key, left, book.url);
     setPlan(null);
   };
 

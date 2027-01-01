@@ -17,7 +17,8 @@ class ApiError extends Error {
     this.code = code;
   }
 }
-vi.mock('../lib/api', () => ({ ApiError }));
+class OfflineError extends Error {}
+vi.mock('../lib/api', () => ({ ApiError, OfflineError }));
 // The reader hears on window; here, an event target alone.
 vi.stubGlobal('window', new EventTarget());
 
@@ -148,7 +149,7 @@ describe('a page failing while reading', () => {
     readingFrom(where, reading);
     asked.places = [BEST];
     const h = heard();
-    await pageFailed(new ApiError(503, 'manga_unreachable', 'x'), `${BEST}:Y2g`, where, reading);
+    await pageFailed(new ApiError(503, 'manga_unreachable', 'x'), `${BEST}:Y2g`, 0, where, reading);
     h.stop();
     expect(h.keys).toEqual([BEST]);
     expect(takeMovedOff(BEST)).toBe(BEST);
@@ -162,10 +163,10 @@ describe('a page failing while reading', () => {
     asked.places = [BEST];
     const h = heard();
     const failed = new ApiError(503, 'manga_unreachable', 'x');
-    await Promise.all([1, 2, 3].map(() => pageFailed(failed, `${BEST}:Y2g`, where, reading)));
+    await Promise.all([1, 2, 3].map(() => pageFailed(failed, `${BEST}:Y2g`, 0, where, reading)));
     // Open again from the next copy; a late page of the old one changes nothing.
     readingFrom(where, readFrom(where, new Set([BEST])).read);
-    await pageFailed(failed, `${BEST}:Y2g`, where, reading);
+    await pageFailed(failed, `${BEST}:Y2g`, 0, where, reading);
     h.stop();
     expect(h.keys).toEqual([BEST]);
   });
@@ -177,7 +178,7 @@ describe('a page failing while reading', () => {
     await downPlaces();
     const before = asked.n;
     const h = heard();
-    await pageFailed(new ApiError(503, 'manga_unreachable', 'x'), `${BEST}:Y2g`, where, reading);
+    await pageFailed(new ApiError(503, 'manga_unreachable', 'x'), `${BEST}:Y2g`, 0, where, reading);
     h.stop();
     expect(h.keys).toEqual([BEST]);
     expect(asked.n).toBe(before);
@@ -188,7 +189,7 @@ describe('a page failing while reading', () => {
     const where = source(BEST, [source(NEXT)]);
     const reading = readFrom(where, new Set()).read;
     readingFrom(where, reading);
-    await pageFailed(new ApiError(503, 'manga_unreachable', 'x'), `${BEST}:Y2g`, where, reading);
+    await pageFailed(new ApiError(503, 'manga_unreachable', 'x'), `${BEST}:Y2g`, 0, where, reading);
     expect((await downPlaces(false, Date.now() + 60 * 60_000 + 1)).has(BEST)).toBe(false);
   });
 
@@ -198,19 +199,49 @@ describe('a page failing while reading', () => {
     readingFrom(where, reading);
     asked.places = [NEXT];
     const h = heard();
-    await pageFailed(new ApiError(503, 'manga_unreachable', 'x'), `${NEXT}:Y2g`, where, reading);
+    await pageFailed(new ApiError(503, 'manga_unreachable', 'x'), `${NEXT}:Y2g`, 0, where, reading);
     h.stop();
     expect(h.keys).toEqual(['md-series']);
     expect(takeMovedOff('md-series')).toBe(NEXT);
   });
 
-  it('says nothing when no other copy is up, so it never opens again and again', async () => {
-    const where = source(BEST);
-    asked.places = [BEST];
-    const reading = readFrom(where, new Set([BEST])).read;
+  it('asks once for one found elsewhere when none it knows is up', async () => {
+    const where = source(BEST, [source(NEXT)]);
+    asked.places = [BEST, NEXT];
+    const reading = readFrom(where, new Set([BEST, NEXT])).read;
+    readingFrom(where, reading);
+    const others: unknown[] = [];
+    const on = (e: Event) => others.push((e as CustomEvent<{ others: boolean }>).detail.others);
+    window.addEventListener(COPY_DOWN, on);
+    await pageFailed(new ApiError(503, 'manga_down', 'x'), `${BEST}:Y2g`, 0, where, reading);
+    await pageFailed(new ApiError(503, 'manga_down', 'x'), `${BEST}:Y2g`, 1, where, reading);
+    window.removeEventListener(COPY_DOWN, on);
+    expect(others).toEqual([true]);
+  });
+
+  it('moves on from a page that fails again and again, whatever of', async () => {
+    const where = source(BEST, [source(NEXT)]);
+    const reading = readFrom(where, new Set()).read;
     readingFrom(where, reading);
     const h = heard();
-    await pageFailed(new ApiError(503, 'manga_down', 'x'), `${BEST}:Y2g`, where, reading);
+    const broken = new ApiError(500, 'error', 'x');
+    // Different pages failing once each are not one failing for good.
+    for (const n of [0, 1, 2, 3, 4, 0, 0]) await pageFailed(broken, `${BEST}:Y2g`, n, where, reading);
+    expect(h.keys).toEqual([]);
+    await pageFailed(broken, `${BEST}:Y2g`, 0, where, reading);
+    h.stop();
+    expect(h.keys).toEqual([BEST]);
+    expect((await downPlaces()).has(BEST)).toBe(true);
+  });
+
+  it('never moves on while it is this device or Breader that is away', async () => {
+    const where = source(BEST, [source(NEXT)]);
+    const reading = readFrom(where, new Set()).read;
+    readingFrom(where, reading);
+    const h = heard();
+    for (const e of [new OfflineError(), new ApiError(503, 'laptop_off', 'x'), new TypeError('Failed to fetch')]) {
+      for (let i = 0; i < 6; i++) await pageFailed(e, `${BEST}:Y2g`, 0, where, reading);
+    }
     h.stop();
     expect(h.keys).toEqual([]);
   });
@@ -221,7 +252,7 @@ describe('a page failing while reading', () => {
     readingFrom(where, reading);
     asked.places = [BEST];
     const h = heard();
-    await pageFailed(new ApiError(503, 'manga_busy', 'x'), `${BEST}:Y2g`, where, reading);
+    await pageFailed(new ApiError(503, 'manga_busy', 'x'), `${BEST}:Y2g`, 0, where, reading);
     h.stop();
     expect(h.keys).toEqual([]);
     expect(asked.n).toBe(0);

@@ -65,7 +65,6 @@ export const WORKED_2026_12_05: readonly string[] = [
   'eu.kanade.tachiyomi.extension.all.mangadex',
   'eu.kanade.tachiyomi.extension.all.mangadna',
   'eu.kanade.tachiyomi.extension.all.mangadraft',
-  'eu.kanade.tachiyomi.extension.all.mangafire',
   'eu.kanade.tachiyomi.extension.all.mangalotus',
   'eu.kanade.tachiyomi.extension.all.mangamillion',
   'eu.kanade.tachiyomi.extension.all.mangamulti',

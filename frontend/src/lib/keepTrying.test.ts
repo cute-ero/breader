@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, OfflineError } from './api';
-import { canComeBack, keepAsking, keepTrying, waitAfter, whyNot } from './keepTrying';
+import { canComeBack, FailedOf, keepAsking, keepTrying, waitAfter, whyNot } from './keepTrying';
 
 vi.mock('./api', () => {
   class ApiError extends Error {
@@ -28,6 +28,12 @@ describe('what can come back', () => {
     expect(canComeBack(new TypeError('Load failed'))).toBe(true);
     expect(canComeBack(new TypeError('NetworkError when attempting to fetch resource.'))).toBe(true);
     expect(canComeBack(new TypeError('Importing a module script failed.'))).toBe(true);
+  });
+
+  it('goes by what was behind a failure told in other words', () => {
+    expect(canComeBack(new FailedOf('No site is sending it.', new ApiError(503, 'manga_down', 'x')))).toBe(true);
+    expect(canComeBack(new FailedOf('No site is sending it.', new ApiError(404, 'not_found', 'x')))).toBe(false);
+    expect(canComeBack(new FailedOf('There are no chapters.', undefined))).toBe(false);
   });
 
   it('is never a book that’s broken or gone', () => {

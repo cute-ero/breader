@@ -51,7 +51,7 @@ It takes `:latest` each time it wakes (seen 2026-11-28, 2026-12-16 and 2026-12-2
 - [ ] Mangakakalot cuts strips into pages about 1500 px tall, so the tall-page rule never fires there; colour still helps.
 
 ## Sources for every language in Browse (found 2026-12-07)
-- [ ] French, Turkish and Arabic have no defaults of their own yet (MangaFire covers French).
+- [ ] French, Turkish and Arabic have no defaults of their own yet (MangaFire covered French until 2027-01-01).
 - [ ] Check on the ThinkPad, after its next store copy, that the other languages' defaults went on as core.
 
 ## Readers' feedback
@@ -155,4 +155,4 @@ It takes `:latest` each time it wakes (seen 2026-11-28, 2026-12-16 and 2026-12-2
 - [ ] Each measured page is kept up to three times: the page cache, the archive, and Suwayomi's own cache. Measuring needs only its size.
 - [ ] About 300,000 "a Suwayomi source refused" log lines in 2 days on the API.
 - [ ] The keeper's last finished turn (2026-12-27) failed 551 of its chapters and kept 9.
-- [ ] About 760 MangaFire (EN) copies are marked down, most since 2026-12-26 (`manga:v1:down`): the site answers Suwayomi's list, so check its pages and the WebView.
+- [ ] MangaFire is out for now (2027-01-01): since 2026-12-26 its site refuses many chapters' pages. Try it again later, and bring it back once it's steady (`infra/README.md`).

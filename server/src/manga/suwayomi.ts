@@ -194,6 +194,8 @@ export interface Suwayomi {
   /** Page n of a chapter, from 0. */
   /** quiet: not counted as read (disk.ts). */
   page(chapterId: string, n: number, quiet?: boolean): Promise<Picture>;
+  /** A page asked of its site now, whatever's kept of it: to try a copy that's down again (down.ts). */
+  tryPage(chapterId: string, n: number): Promise<Picture>;
   /** A series' cover at a width; early: the prefetch's (covers.ts). */
   cover(id: string, width: CoverWidth, early?: number): Promise<Cover>;
   /** Shelves every English source's Popular and Updated lists ahead of readers, their covers too; gate as places'. */
@@ -1015,22 +1017,24 @@ export function makeSuwayomi(opts: SuwayomiOptions): Suwayomi {
     });
   }
 
-  /** A chapter's pages, by its id. fresh: asked of the site again, whatever's kept. */
+  /** A chapter's pages, by its id, as its site lists them now. */
+  async function pagesNow(chapterId: string): Promise<string[]> {
+    const ref = refOf(chapterId);
+    const tried = await addressNow(ref);
+    try {
+      return await askPages(chapterId);
+    } catch (e) {
+      if (!(e instanceof OldAddress)) throw e;
+      // Its site has moved it: the series' chapters fetched again say where, or that it's gone.
+      await listAgain(ref);
+      if ((await addressNow(ref)) === tried) throw e;
+      return askPages(chapterId);
+    }
+  }
+
+  /** A chapter's pages, kept or asked of its site. fresh: asked again, whatever's kept. */
   function pageList(chapterId: string, fresh = false): Promise<string[]> {
-    const make = async () => {
-      const ref = refOf(chapterId);
-      const tried = await addressNow(ref);
-      try {
-        return await askPages(chapterId);
-      } catch (e) {
-        if (!(e instanceof OldAddress)) throw e;
-        // Its site has moved it: the series' chapters fetched again say where, or that it's gone.
-        await listAgain(ref);
-        if ((await addressNow(ref)) === tried) throw e;
-        return askPages(chapterId);
-      }
-    };
-    return pageLists.get(chapterId, make, fresh);
+    return pageLists.get(chapterId, () => pagesNow(chapterId), fresh);
   }
 
   async function askPages(id: string): Promise<string[]> {
@@ -1405,7 +1409,22 @@ export function makeSuwayomi(opts: SuwayomiOptions): Suwayomi {
 
     async pages(chapterId) {
       const ref = await allowedChapter(chapterId);
-      return (await currentPages(ref, chapterId)).length;
+      try {
+        return (await currentPages(ref, chapterId)).length;
+      } catch (e) {
+        const why = await blamed(e);
+        await opts.down?.failed(chapterId, 0, why);
+        throw why;
+      }
+    },
+
+    async tryPage(chapterId, n) {
+      await allowedChapter(chapterId);
+      return watched(chapterId, n, async () => {
+        const paths = await pagesNow(chapterId);
+        if (n >= paths.length) throw noPage();
+        return picture(paths[n]);
+      });
     },
 
     async page(chapterId, n, quiet = false) {
