@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlowBook, LoadedBook } from '../../books/types';
 
 const saved = new Map<string, unknown>();
@@ -6,7 +6,9 @@ vi.mock('../../lib/store', () => ({
   readLocal: (k: string, fallback: unknown) => (saved.has(k) ? saved.get(k) : fallback),
   writeLocal: (k: string, v: unknown) => saved.set(k, v),
 }));
-vi.mock('../../data/sync', () => ({ record: () => {} }));
+/** What was sent for the reader's other browsers. */
+const sent: unknown[] = [];
+vi.mock('../../data/sync', () => ({ record: (m: { prefs: unknown }) => sent.push(m.prefs) }));
 
 const KEY = 'breader.reader.v1';
 const load = async () => {
@@ -38,6 +40,38 @@ describe('manga direction', () => {
     saved.set(KEY, { v: 6, mangaDir: 'rtl' });
     const { loadSettings } = await load();
     expect(loadSettings().mangaDir).toBe('rtl');
+  });
+});
+
+describe('what a change sends', () => {
+  beforeEach(() => {
+    saved.clear();
+    sent.length = 0;
+    vi.stubGlobal('window', new EventTarget());
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('is that setting alone, never the others as this device still has them', async () => {
+    saved.set(KEY, { v: 6, theme: 'day', trackers: { sync: false } });
+    const { readSetting, writeSetting } = await load();
+    writeSetting('names', { own: 'Mine' });
+    expect(sent).toEqual([{ names: { own: 'Mine' } }]);
+    expect(readSetting('trackers')).toEqual({ sync: false });
+  });
+
+  it('is what the reader’s controls changed', async () => {
+    const { changedIn, loadSettings } = await load();
+    const s = loadSettings();
+    expect(changedIn(s, { ...s, theme: 'night' })).toEqual({ theme: 'night', v: s.v });
+    expect(changedIn(s, { ...s, book: { ...s.book, size: 31 } })).toEqual({ book: { ...s.book, size: 31 }, v: s.v });
+  });
+
+  it('is kept as it was picked on a device that had no settings yet', async () => {
+    const { changedIn, loadSettings } = await load();
+    const s = loadSettings();
+    const picked = { ...s, mangaDir: 'rtl' as const, book: { ...s.book, justify: true } };
+    saved.set(KEY, changedIn(s, picked));
+    expect(loadSettings()).toEqual(picked);
   });
 });
 

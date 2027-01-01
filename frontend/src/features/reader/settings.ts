@@ -223,8 +223,21 @@ export const styleFor = (layout: Layout): Style => (layout === 'pages' ? 'book' 
 
 const KEY = 'breader.reader.v1';
 
-/** Settings changed on the way in, to keep and send on once the reader is open. */
-let changedOnLoad: ReaderSettings | null = null;
+type Prefs = Record<string, unknown>;
+
+/**
+ * What a change sends: the settings that aren't the same in both, as they are after, and which
+ * changes of ours they've been through (loadSettings). The rest may have been changed on another
+ * device since, and this one's old copies would undo that.
+ */
+export function changedIn(before: ReaderSettings, after: ReaderSettings): Prefs {
+  const was = before as unknown as Prefs;
+  const changes = Object.entries(after).filter(([name, value]) => JSON.stringify(value) !== JSON.stringify(was[name]));
+  return { ...Object.fromEntries(changes), v: after.v };
+}
+
+/** Settings changed on the way in, from and to, to keep and send on once the reader is open. */
+let changedOnLoad: { before: ReaderSettings; after: ReaderSettings } | null = null;
 
 export function loadSettings(): ReaderSettings {
   const saved = readLocal<Partial<ReaderSettings>>(KEY, {});
@@ -234,12 +247,13 @@ export function loadSettings(): ReaderSettings {
     book: { ...DEFAULTS.book, ...saved.book },
     modern: { ...DEFAULTS.modern, ...saved.modern },
   };
+  const before = { ...s, book: { ...s.book }, modern: { ...s.modern } };
   // 2: Justify was on by default for Book, so nearly everyone had it without choosing it. Off.
   if ((saved.v ?? 1) < 2) {
     s.book.justify = false;
     s.modern.justify = false;
     s.v = 2;
-    if (saved.book || saved.modern) changedOnLoad = s;
+    if (saved.book || saved.modern) changedOnLoad = { before, after: s };
   }
   // 3: No Style switch any more; the layout picks it. Book scrolling or Modern in pages becomes the
   // other style, with the type it was read in, so the page looks as it did.
@@ -251,7 +265,7 @@ export function loadSettings(): ReaderSettings {
     s.book = { ...s.book, layout: 'pages' };
     s.modern = { ...s.modern, layout: 'scroll' };
     s.v = 3;
-    if (saved.book || saved.modern || saved.style) changedOnLoad = s;
+    if (saved.book || saved.modern || saved.style) changedOnLoad = { before, after: s };
   }
   // 4: Every manga scrolls until a layout is picked for it, and a layout picked is that manga's
   // alone. Before, the last one picked was every new manga's too, and each kept the one it was
@@ -262,7 +276,7 @@ export function loadSettings(): ReaderSettings {
     delete old.mangaNarrow;
     if (s.mangaOwn) s.mangaOwn = Object.fromEntries(Object.entries(s.mangaOwn).map(([id, own]) => [id, { dir: own.dir }]));
     s.v = 4;
-    if (saved.v) changedOnLoad = s;
+    if (saved.v) changedOnLoad = { before, after: s };
   }
   // 5: Margins are set for the screen by default: the narrowest on a phone held up, medium elsewhere.
   // Medium was the fixed default, so most saved margins are that, and were never picked: those go to
@@ -272,14 +286,14 @@ export function loadSettings(): ReaderSettings {
       if (s[k].measure === MEDIUM_MEASURE) s[k] = { ...s[k], measure: 'auto' };
     }
     s.v = 5;
-    if (saved.v) changedOnLoad = s;
+    if (saved.v) changedOnLoad = { before, after: s };
   }
   // 6: A new manga reads left to right by default. Right to left was the default, and was saved
   // with everything else, so it's let go; each manga keeps the direction it's read in.
   if ((saved.v ?? 1) < 6) {
     s.mangaDir = 'ltr';
     s.v = 6;
-    if (saved.v) changedOnLoad = s;
+    if (saved.v) changedOnLoad = { before, after: s };
   }
   return s;
 }
@@ -309,16 +323,18 @@ export function useReaderSettings() {
       window.removeEventListener('storage', elsewhere);
     };
   }, []);
-  const changed = useRef(false);
+  /** The settings as they were before the reader's own change, until it's sent. */
+  const beforeChange = useRef<ReaderSettings | null>(null);
   useEffect(() => {
     if (!changedOnLoad) return;
-    writeLocal(KEY, changedOnLoad);
-    record({ type: 'settings.put', prefs: changedOnLoad as unknown as Record<string, unknown> });
+    const { before, after } = changedOnLoad;
+    writeLocal(KEY, after);
+    record({ type: 'settings.put', prefs: changedIn(before, after) });
     changedOnLoad = null;
   }, [settings]);
   const update = useCallback((fn: (s: ReaderSettings) => ReaderSettings) => {
-    changed.current = true;
     setSettings((s) => {
+      beforeChange.current ??= s;
       const next = fn(s);
       writeLocal(KEY, next);
       return next;
@@ -327,9 +343,9 @@ export function useReaderSettings() {
   // Only the reader's own changes are sent (not settings that just arrived from another browser),
   // and outside the state updater, which React may run twice.
   useEffect(() => {
-    if (!changed.current) return;
-    changed.current = false;
-    record({ type: 'settings.put', prefs: settings as unknown as Record<string, unknown> });
+    if (!beforeChange.current) return;
+    record({ type: 'settings.put', prefs: changedIn(beforeChange.current, settings) });
+    beforeChange.current = null;
   }, [settings]);
   return [settings, update] as const;
 }
@@ -342,7 +358,7 @@ export function writeSetting(name: string, value: unknown) {
   const next = { ...readLocal<Record<string, unknown>>(KEY, {}), [name]: value };
   writeLocal(KEY, next);
   window.dispatchEvent(new Event('breader:settings'));
-  record({ type: 'settings.put', prefs: next });
+  record({ type: 'settings.put', prefs: { [name]: value } });
 }
 
 export const fontFamily = (key: FontKey) => FONTS.find((f) => f.key === key)?.family ?? 'var(--read)';

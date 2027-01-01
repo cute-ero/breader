@@ -488,6 +488,19 @@ describe('a sync that fails', () => {
   });
 });
 
+describe('settings changed', () => {
+  it('all go up, those changed one after another before they’re sent', async () => {
+    const { sync } = await browser([]);
+    sync.record({ type: 'settings.put', prefs: { theme: 'dusk' } });
+    sync.record({ type: 'settings.put', prefs: { mangaWidth: 800 } });
+    sync.record({ type: 'settings.put', prefs: { theme: 'night' } });
+    await vi.waitFor(async () => {
+      await sync.flush();
+      expect(server.settings('lib-a')).toEqual({ theme: 'night', mangaWidth: 800 });
+    });
+  });
+});
+
 describe('settings longer than the server takes', () => {
   /** Colours picked in this many series, more than fit. */
   const colours = (series: number) => Object.fromEntries(Array.from({ length: series }, (_, i) => [`series:${i} ${'x'.repeat(200)}`, { lead: 'moss' }]));

@@ -37,6 +37,8 @@ The decision on the push: [ADR 0007](../adr/0007-sync-push-function.md).
   on primary until `mirror_state.fed` matches `FED` so a copy never serves a stale timeline before reload finishes)
   and falls back to primary if the library is missing or would require a `full` resync, so copy lag never causes a
   bogus reset.
+- A device sends only the settings it changed (`settings.put`; `changedIn`, `writeSetting`, `features/reader/settings.ts`),
+  never all it has: its old copy of the rest would undo what another device changed since.
 
 ## How far a reader has read
 

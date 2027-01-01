@@ -304,7 +304,7 @@ export const readToWire = (r: ReadState): ReadState => ({
 
 /** Adds one change to the outbox, dropping ones it supersedes. */
 function enqueue(s: SyncState, m: NewMutation) {
-  // Only the latest reading place, card edit and settings matter; drop superseded ones.
+  // Only the latest reading place, card edit and value of each setting matter; drop superseded ones.
   if (m.type === 'read.put') {
     const { bookId } = m;
     s.outbox = s.outbox.filter((x) => !(x.type === 'read.put' && x.bookId === bookId));
@@ -317,8 +317,14 @@ function enqueue(s: SyncState, m: NewMutation) {
       s.outbox = s.outbox.filter((x) => x !== prev);
     }
   } else if (m.type === 'settings.put') {
-    s.outbox = s.outbox.filter((x) => x.type !== 'settings.put');
-    m = { ...m, prefs: fitting(m.prefs) };
+    // Each holds only what changed, so those of one still waiting go along.
+    const prev = s.outbox.find((x) => x.type === 'settings.put');
+    let prefs = m.prefs;
+    if (prev && prev.type === 'settings.put') {
+      prefs = { ...prev.prefs, ...prefs };
+      s.outbox = s.outbox.filter((x) => x !== prev);
+    }
+    m = { ...m, prefs: fitting(prefs) };
   } else if (m.type === 'voice.put') {
     const { id } = m.voice;
     s.outbox = s.outbox.filter((x) => !(x.type === 'voice.put' && x.voice.id === id));

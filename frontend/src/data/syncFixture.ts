@@ -29,6 +29,8 @@ interface Library {
   key: string;
   rev: number;
   books: Map<string, SyncedBook>;
+  /** The reader settings, as the library's devices sent them. */
+  settings?: Body;
   retired?: boolean;
 }
 
@@ -54,6 +56,7 @@ export function makeServer() {
     },
     titles: (id: string) => [...libraries.get(id)!.books.values()].filter((b) => b.removedAt === null).map((b) => b.title),
     book: (id: string, bookId: string) => libraries.get(id)!.books.get(bookId),
+    settings: (id: string) => libraries.get(id)!.settings,
     async ask(method: string, path: string, body: Body = {}): Promise<unknown> {
       server.log.push(`${method} ${path}`);
       const error = server.fail(method, path, body);
@@ -104,7 +107,7 @@ export function makeServer() {
     if (what === 'POST /v1/sync/push') return push(signedIn(body.libraryId), body.mutations as Mutation[]);
     if (what === 'GET /v1/sync/pull') {
       const lib = signedIn(url.searchParams.get('library'));
-      return { rev: lib.rev, books: [...lib.books.values()], reads: [], settings: null, lapsed: [] };
+      return { rev: lib.rev, books: [...lib.books.values()], reads: [], settings: lib.settings ?? null, lapsed: [] };
     }
     if (what === 'POST /v1/uploads') {
       const lib = signedIn(body.libraryId);
@@ -131,6 +134,7 @@ export function makeServer() {
       }
       if (m.type === 'book.files') lib.books.set(m.bookId, { ...lib.books.get(m.bookId)!, fileId: m.fileId });
       if (m.type === 'book.restore') lib.books.set(m.bookId, { ...lib.books.get(m.bookId)!, removedAt: null });
+      if (m.type === 'settings.put') lib.settings = { ...lib.settings, ...m.prefs };
       if (m.type === 'edit.put') lib.books.set(m.bookId, { ...lib.books.get(m.bookId)!, edit: m.edit });
     }
     return { rev: lib.rev, lastMutationId: Math.max(...mutations.map((m) => m.id)), rejected };

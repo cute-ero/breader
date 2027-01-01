@@ -1105,6 +1105,18 @@ describe('keeping the lists where the reader is', () => {
     expect(manual.anilist.saved.filter((x) => x.access === manual.access).map((x) => x.progress)).toEqual([5]);
   });
 
+  it('catches a list up with what was read while Sync was off', async () => {
+    const r = await syncing({ sync: true, auto: true, all: true });
+    await run(r);
+    await r.b.post('/v1/sync/push', push(r.libraryId, prefs({ sync: false, auto: true, all: true }), readTo(r.s.id, 9)));
+    await run(r);
+    await r.b.post('/v1/sync/push', push(r.libraryId, prefs({ sync: true, auto: true, all: true })));
+    await run(r);
+    await r.b.post('/v1/sync/push', push(r.libraryId, readTo(r.s.id, 10)));
+    await run(r);
+    expect(r.anilist.saved.filter((x) => x.access === r.access).map((x) => x.progress)).toEqual([5, 8, 9]);
+  });
+
   it('adds a series missing from the list only with Sync all', async () => {
     const only = await syncing({ sync: true, auto: true, all: false });
     await run(only);

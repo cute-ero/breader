@@ -190,7 +190,7 @@ describe('colours picked before they were synced', () => {
     await settlePicks('b');
     const castColors = { b: { lead: 'sage', foe: null }, 'series:saga': { lead: 'clay' } };
     expect(settings()).toEqual({ theme: 'dusk', castColors });
-    expect(sent).toEqual([{ theme: 'dusk', castColors }]);
+    expect(sent).toEqual([{ castColors }]);
     // Once: the next start has none left.
     const kept = JSON.parse(localStorage.getItem(CAST)!) as typeof old;
     expect(kept.colors).toEqual({});
@@ -224,7 +224,7 @@ describe('colours picked in a book before it was in the series', () => {
     expect(inBook(colorsOf('two', given))).toEqual(['moss', 'teal', 'plum', null]);
     await settlePicks('two');
     const castColors = { one: { lead: 'moss' }, 'series:saga': { lead: 'moss' } };
-    expect(sent).toEqual([{ theme: 'dusk', castColors }]);
+    expect(sent).toEqual([{ castColors }]);
     // Last, so they aren't the first to go when the settings get too long.
     expect(Object.keys(sent[0].castColors as object)).toEqual(['one', 'series:saga']);
     await settlePicks('two');
