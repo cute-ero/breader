@@ -14,6 +14,7 @@ import { guessOf, saidLean, type Said } from './guess.ts';
 import { EngineAway, siteFailed, type Down } from './down.ts';
 import { Busy, Gate, Pace } from './pace.ts';
 import { plain } from './plain.ts';
+import { searchPlainly } from './plainSearch.ts';
 import { unbatched } from './ranges.ts';
 import { caughtUp, firstMissing, highest } from './readable.ts';
 import { Speeds } from './speed.ts';
@@ -232,7 +233,9 @@ const oldAddress = () => new OldAddress(404, 'manga_not_found', 'That chapter is
 const noPage = () => new ApiError(404, 'manga_not_found', 'That chapter has no page there.');
 const busy = () => new ApiError(503, 'manga_busy', 'That source is busy just now. Try again in a minute.');
 const unreachable = () => new ApiError(503, 'manga_unreachable', 'Breader can’t reach that source just now. Try again in a minute.');
-const refused = () => new ApiError(503, 'manga_source_down', 'That source isn’t answering just now. Try again later.');
+/** What a source said no to, rather than it being slow or busy. */
+class Refused extends ApiError {}
+const refused = () => new Refused(503, 'manga_source_down', 'That source isn’t answering just now. Try again later.');
 const adultOnly = () => new ApiError(403, 'manga_adult', 'This series is for adults. Turn on Show 18+ to see it.');
 
 /**
@@ -1059,12 +1062,13 @@ export function makeSuwayomi(opts: SuwayomiOptions): Suwayomi {
   /** A page of one of a source's lists, or of its results for a search, kept a while. */
   function listPage(source: RawSource, type: List | 'SEARCH', page: number, q = ''): Promise<SearchPage> {
     const key = [source.id, type, page, q].join(':');
-    return searches.get(key, async () => {
+    const search = async (words: string) => {
       const input: Record<string, unknown> = { source: source.id, type, page };
-      if (q) input.query = q;
+      if (words) input.query = words;
       const r = await ask<{ fetchSourceManga: SearchPage }>(SEARCH, { input }, source.id);
       return r.fetchSourceManga;
-    });
+    };
+    return searches.get(key, () => searchPlainly(q, search, (err) => err instanceof Refused));
   }
 
   function searchPage(source: RawSource, w: Wanted, page: number): Promise<SearchPage> {

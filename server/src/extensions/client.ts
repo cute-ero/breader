@@ -1,3 +1,4 @@
+import { searchPlainly } from '../manga/plainSearch.ts';
 import { suwayomiAddress } from '../manga/suwayomi.ts';
 
 /*
@@ -70,6 +71,9 @@ const PAGE_PATH = /^\/api\/v1\/manga\/\d+\/chapter\/\d+\/page\/\d+$/;
 /** Says a Suwayomi has no such extension in its store list: not loaded yet, or the store dropped it. */
 class NotInList extends Error {}
 
+/** What Suwayomi said no to: it answered, so it isn't away. */
+class Refused extends Error {}
+
 /** How Suwayomi says the APK file it asked the store for is gone: its store list is old. */
 const FILE_GONE = /HTTP error 404/;
 
@@ -104,7 +108,7 @@ export function extensionsClient(url: string, fetchFn: typeof fetch = fetch, tim
     });
     const body = (await res.json()) as { data?: T | null; errors?: Array<{ message?: string }> };
     const error = body.errors?.[0];
-    if (error) throw new Error(`Suwayomi said: ${firstLine(error.message)}`);
+    if (error) throw new Refused(`Suwayomi said: ${firstLine(error.message)}`);
     if (!body.data) throw new Error('Suwayomi didn’t say.');
     return body.data;
   }
@@ -171,9 +175,12 @@ export function extensionsClient(url: string, fetchFn: typeof fetch = fetch, tim
     },
 
     async listOf(source, type, q = '') {
-      const input = { source, type, page: 1, query: q };
-      const r = await ask<{ fetchSourceManga: { mangas: Listed[] } }>(LISTED, { input });
-      return r.fetchSourceManga.mangas;
+      const search = async (words: string) => {
+        const input = { source, type, page: 1, query: words };
+        const r = await ask<{ fetchSourceManga: { mangas: Listed[] } }>(LISTED, { input });
+        return r.fetchSourceManga.mangas;
+      };
+      return searchPlainly(q, search, (err) => err instanceof Refused);
     },
 
     async chapters(series) {

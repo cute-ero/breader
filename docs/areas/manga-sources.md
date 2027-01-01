@@ -47,6 +47,9 @@ asks. Main folders: `server/src/extensions/`, `frontend/src/features/manga/`, `f
 - Home's worker alone (never Azure) checks every approved and off source daily, one a minute, a reader's ask first: 3
   failed in a row turn one off for everyone, so the picker never offers it; one pass brings it back.
 - The owner approves a source after the trial (`/admin/extensions`, `extensions/admin.ts`).
+- Koakuma (`all.koharu`), asked for 2026-12-31: its site puts a bot check (Anubis) before every page and a Cloudflare
+  Turnstile before its reader, and its `robots.txt` closes the reader to robots. The extension answers both by itself;
+  Breader builds nothing to get past them. Its chapters, pages and pictures aren't checked.
 
 ## Which sources a search asks
 
@@ -61,6 +64,9 @@ asks. Main folders: `server/src/extensions/`, `frontend/src/features/manga/`, `f
 - The first search waits for the list, and while the picker's window is open the search keeps the picks it had.
 - The defaults of a language not ticked go as `off=` (`langsOff`), the reader's own only for one ticked (`ownExtIn`).
 - `off=` has no count cap, only `MOST_OFF_LENGTH`.
+- A search goes to its site as typed; one the site refuses is asked once more by its words alone, no marks
+  (`searchPlainly`, `manga/plainSearch.ts`), in a reader's search and a trial alike: some sites read a comma, colon,
+  quote or minus as their own search language. Never for a site slow, busy or away, nor a title all marks.
 
 ## The picker
 
