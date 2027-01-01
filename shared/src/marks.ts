@@ -13,7 +13,7 @@ export interface MarkLike {
   progress?: number;
   /** The times it's been read again. */
   n?: number;
-  /** In a chapter with no number (an extra): the numbered chapters read before it. */
+  /** In a chapter with no number (an extra): the numbered chapters read before it. On a numbered one's last page: those read with it. */
   chapters?: number;
 }
 
@@ -23,8 +23,8 @@ const LAST_PAGE = PLACE_PER - 1;
 /** The place at the end of chapter `n`, past any page of it. */
 const endOf = (n: number) => (placeKey(n) + 1) * PLACE_PER + LAST_PAGE;
 
-/** The chapters an extra's mark says were read before it; 0 when it says none. */
-function readBefore(m: MarkLike): number {
+/** The chapters a mark says were read by it; 0 when it says none. */
+function saidRead(m: MarkLike): number {
   const n = m.chapters;
   if (typeof n !== 'number' || !Number.isFinite(n)) return 0;
   return Math.max(0, Math.floor(n));
@@ -42,7 +42,7 @@ export function placeInSeries(mark: MarkLike): number | null {
     if ((mark.progress ?? 0) >= 1) return endOf(chapter);
     return block!;
   }
-  if (typeof mark.chapters === 'number') return endOf(readBefore(mark) + 0.99);
+  if (typeof mark.chapters === 'number') return endOf(saidRead(mark) + 0.99);
   return null;
 }
 
@@ -67,18 +67,19 @@ export function laterMark<T extends MarkLike>(a: T | undefined, b: T | undefined
 }
 
 /**
- * Chapters read, by the mark: those before the one it's in, or that one too once the series is read
- * to its end (progress 1). Chapter 10.5 counts 10 read. A chapter with no number (an extra) counts
- * the numbered ones read before it, as the app says in the mark; 0 when there's no mark.
+ * Chapters read, by the mark: those before the one it's in, or that one too once its last page is
+ * reached, as the app says in the mark, or the series is read to its end (progress 1). Chapter 10.5
+ * counts 10 read. A chapter with no number (an extra) counts the numbered ones read before it, as
+ * the app says too; 0 when there's no mark.
  */
 export function chaptersRead(mark: unknown): number {
   if (!mark || typeof mark !== 'object') return 0;
   const m = mark as MarkLike;
   const block = m.pos?.block;
-  if (typeof block !== 'number') return readBefore(m);
+  if (typeof block !== 'number') return saidRead(m);
   const chapter = placeChapter({ block });
-  if (chapter === null) return readBefore(m);
+  if (chapter === null) return saidRead(m);
   let read = Math.ceil(chapter) - 1;
   if ((m.progress ?? 0) >= 1) read = Math.floor(chapter);
-  return Math.max(0, read);
+  return Math.max(0, read, Math.min(saidRead(m), Math.floor(chapter)));
 }

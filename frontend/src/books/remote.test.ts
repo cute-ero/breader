@@ -88,7 +88,10 @@ describe('a series from MangaDex, all of it open', () => {
     expect(book.progressAt!(block(2, 999))).toBeCloseTo(40 / 50);
     expect(book.progressAt!(block(3))).toBe(1);
     // An extra comes after the numbered chapters, and says how many came before it.
-    expect(book.readBefore!({ section: 41, block: 0, offset: 0 })).toBe(2);
+    expect(book.readBy!({ section: 41, block: 0, offset: 0 }, false)).toBe(2);
+    // A numbered one says so itself, until its last page: then it's read too.
+    expect(book.readBy!({ section: 20, block: 0, offset: 0 }, false)).toBeUndefined();
+    expect(book.readBy!({ section: 39, block: 0, offset: 0 }, true)).toBe(2);
   });
 });
 

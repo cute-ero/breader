@@ -136,13 +136,21 @@ export interface MangaBook {
    */
   progressAt?(block: number): number;
   /**
+   * The words up to a place this far through a series opened a few chapters at a time, by the pages
+   * its chapters have: how far through goes by its chapters, and a page of a short one is more of it.
+   */
+  wordsAt?(progress: number): number;
+  /**
    * A place's block, and the page a place is at, for a book whose pages move as chapters are added
    * or change: a remote one keeps its places by chapter (books/remote.ts).
    */
   anchor?(page: number): number;
   locate?(pos: Position): number;
-  /** At a place in a chapter with no number (an extra): the numbered chapters before it. Undefined in a numbered one. */
-  readBefore?(pos: Position): number | undefined;
+  /**
+   * The chapters read by a place that can't say so by its own number: in an extra (no number), the
+   * numbered ones before it; on a numbered one's last page (`ends`), that one too. Undefined elsewhere.
+   */
+  readBy?(pos: Position, ends: boolean): number | undefined;
   cleanup?: () => void;
 }
 

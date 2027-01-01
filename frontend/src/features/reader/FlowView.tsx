@@ -43,6 +43,8 @@ export interface Loc {
   pages: number;
   /** About how many words fit on the screen here. */
   screen: number;
+  /** A manga's chapter ends on this screen. */
+  ends?: boolean;
 }
 
 /** Where to open: an exact position, or a fraction of the book plus the saved sentence to look for. */

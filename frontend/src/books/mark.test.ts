@@ -49,7 +49,7 @@ describe('a manga’s mark in a chapter with no number', () => {
   });
 
   const mark = { pos: at(9), progress: 0.5, line: '' };
-  const manga = (readBefore?: (pos: Position) => number | undefined) => ({ kind: 'manga', readBefore }) as unknown as LoadedBook;
+  const manga = (readBy?: (pos: Position) => number | undefined) => ({ kind: 'manga', readBy }) as unknown as LoadedBook;
 
   it('says so in the mark, for the lists', () => {
     expect(withChaptersRead(mark, manga(() => 12))).toEqual({ ...mark, chapters: 12 });

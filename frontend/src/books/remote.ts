@@ -226,11 +226,12 @@ function bookOf(rec: BookRecord, remote: NonNullable<MangaBook['remote']>, total
       if (!c) return 1;
       return (c.first + Math.min(pageIn(c, block), c.pages)) / total;
     },
-    readBefore: (pos: Position) => {
+    readBy: (pos: Position, ends: boolean) => {
       if (hosted.length === 0) return undefined;
       const c = at(Math.max(0, Math.min(total - 1, pos.section)));
-      if (c.number !== null) return undefined;
-      return numberedBefore(chapters, chapters.indexOf(c));
+      if (c.number === null) return numberedBefore(chapters, chapters.indexOf(c));
+      if (ends) return Math.floor(c.number);
+      return undefined;
     },
   };
 }
@@ -321,6 +322,15 @@ function notBrought(e: unknown, copy: string): unknown {
   return new NotBrought(NONE_SEND_IT, copy, e);
 }
 
+/** For each of these, the sum of those before it. */
+function totalsBefore(counts: number[]): number[] {
+  let sum = 0;
+  return counts.map((n) => {
+    sum += n;
+    return sum - n;
+  });
+}
+
 /** How many of these counts come before the first that failed (0: its source couldn't say). */
 function inARow(counts: number[]): number {
   let n = 0;
@@ -367,6 +377,21 @@ async function openWindowed(rec: BookRecord, id: string, about: About, picked: M
       return 0;
     }
   };
+
+  // A chapter after the place whose pages can't be counted ends what's open: reading on asks again.
+  const counted = await each(all.slice(from, start + 1 + FIRST_AFTER), 4, count);
+  const upTo = start + 1 - from;
+  if (!counted[start - from]) {
+    // Never opened at the chapter before instead, as the reader would lose their place.
+    const { id: chapter } = all[start];
+    const place = chapterPlace(chapter);
+    if (place) copyFailed(why.get(chapter), place);
+    throw notBrought(why.get(chapter), place ?? id);
+  }
+  const to = start + 1 + inARow(counted.slice(upTo));
+  const opened = counted.slice(0, to - from).filter((n) => n > 0);
+  /** How long a chapter not open is thought to be: as these first ones, so no place moves as more open. */
+  const usual = opened.reduce((sum, n) => sum + n, 0) / opened.length;
 
   /** The book with chapters from `from` up to `to` open, `counts` their pages. */
   const build = (to: number, counts: number[]): MangaBook => {
@@ -420,6 +445,9 @@ async function openWindowed(rec: BookRecord, id: string, about: About, picked: M
       }
       return build(to + n, [...counts, ...next.slice(0, n)]);
     };
+    /** Each chapter's pages, and the pages before it. */
+    const lengths = chapters.map((c) => c.pages || usual);
+    const pagesBefore = totalsBefore(lengths);
     /** How far through the whole series page `page` of a chapter is; of one not open, its start. */
     const shareOf = (c: RemoteChapter, page: number) => {
       let within = 0;
@@ -439,21 +467,15 @@ async function openWindowed(rec: BookRecord, id: string, about: About, picked: M
         if (!c) return 1;
         return shareOf(c, pageIn(c, block));
       },
+      wordsAt: (progress) => {
+        const at = progress * chapters.length;
+        const i = Math.min(chapters.length - 1, Math.floor(at));
+        return (pagesBefore[i] + (at - i) * lengths[i]) * WORDS_PER_MANGA_PAGE;
+      },
       ...(after ? { more } : {}),
     };
   };
 
-  // A chapter after the place whose pages can't be counted ends what's open: reading on asks again.
-  const counted = await each(all.slice(from, start + 1 + FIRST_AFTER), 4, count);
-  const upTo = start + 1 - from;
-  if (!counted[start - from]) {
-    // Never opened at the chapter before instead, as the reader would lose their place.
-    const { id: chapter } = all[start];
-    const place = chapterPlace(chapter);
-    if (place) copyFailed(why.get(chapter), place);
-    throw notBrought(why.get(chapter), place ?? id);
-  }
-  const to = start + 1 + inARow(counted.slice(upTo));
   return build(to, counted.slice(0, to - from));
 }
 

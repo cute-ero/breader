@@ -49,6 +49,12 @@ The decision on the push: [ADR 0007](../adr/0007-sync-push-function.md).
   chapter that comes out makes the same place a smaller share. A series' mark left behind by that before 2026-12-22
   catches up as it's next opened (`outgrown`, `books/mark.ts`).
 - Mark as finished on a series is a later reading (`finishedMark`).
+- A page counts as read only if no faster than anyone reads (`PACE`, `books/mark.ts`), 3 s for a manga's. Pages are
+  counted as they are in each chapter (`wordsAt`, `books/remote.ts`), never by the series' share: a page of a short
+  chapter is more of it.
+- A series' lists are told the chapters read by the mark (`chaptersRead`, `shared/src/marks.ts`), one as its last page
+  is reached (`ends`, `readBy`). A chapter picked far ahead counts once read to its end, the one after the mark's as
+  it's read: `books/chaptersRead.test.ts`.
 
 ## A new table, column or field
 

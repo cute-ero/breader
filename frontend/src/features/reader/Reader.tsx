@@ -671,7 +671,7 @@ export function Reader({ record, title, color, book, initial, latest, closing = 
     const pos = { section: l.section, block: l.block, offset: l.offset };
     const stayed = !first && samePos(pos, herePos.current ?? undefined);
     herePos.current = pos;
-    const place = { ...withChaptersRead({ pos, progress: l.progress, line: l.line }, book), screen: l.screen };
+    const place = { ...withChaptersRead({ pos, progress: l.progress, line: l.line }, book, l.ends), screen: l.screen, ends: l.ends };
     let before = marker.get();
     let mark: ReadMark;
     if (first && atMark.current) {
@@ -723,7 +723,7 @@ export function Reader({ record, title, color, book, initial, latest, closing = 
     const l = here.current;
     if (!l) return;
     const pos = { section: l.section, block: l.block, offset: l.offset };
-    const mark = move(withChaptersRead({ pos, progress: l.progress, line: l.line }, book));
+    const mark = move(withChaptersRead({ pos, progress: l.progress, line: l.line }, book, l.ends));
     savedAt.current = Date.now();
     onSave({ pos, progress: l.progress, line: l.line, lastOpened: savedAt.current, words: book.words, wordsRead: wordsRead.current, mark });
   }, [onSave, book]);

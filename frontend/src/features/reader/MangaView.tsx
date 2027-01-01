@@ -697,6 +697,7 @@ export const MangaView = forwardRef<ViewHandle, Props>(function MangaView({ book
       page: first,
       pages: total,
       screen: Math.round(shown.length * per),
+      ends: ch !== undefined && last === ch.first + ch.pages - 1,
     });
   };
   const reportRef = useRef(report);

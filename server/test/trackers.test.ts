@@ -85,6 +85,13 @@ describe('what a list is sent', () => {
     expect(writeFor(8, 'completed', spot({ progress: 7, status: 'reading', rereading: false }), true)).toEqual({ progress: 8, status: 'completed', rereading: false });
   });
 
+  it('counts a chapter once its last page is reached, as the app says', () => {
+    expect(chaptersRead({ ...at(5), chapters: 5 })).toBe(5);
+    expect(chaptersRead({ ...at(10.5), chapters: 10 })).toBe(10);
+    // Never more than the chapter it's in.
+    expect(chaptersRead({ ...at(5), chapters: 90 })).toBe(5);
+  });
+
   it('counts an extra with no number as the numbered chapters read before it', () => {
     expect(chaptersRead({ pos: { block: 0 }, progress: 0.4, chapters: 12 })).toBe(12);
     expect(chaptersRead({ pos: { block: 0 }, progress: 1, chapters: 12 })).toBe(12);

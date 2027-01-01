@@ -1,4 +1,6 @@
+import { PLACE_PER } from '@breader/shared/manga';
 import { isLater, laterMark, placeInSeries } from '@breader/shared/marks';
+import { WORDS_PER_MANGA_PAGE } from '../lib/format';
 import type { LoadedBook, Position, ReadMark, ReadState, RemoteChapter } from './types';
 
 export { laterMark };
@@ -7,37 +9,46 @@ export { laterMark };
 const PACE = 1200;
 /** A screen with fewer words is a title page or a picture, too little to measure the others by. */
 const MIN_SCREEN = 150;
+/** The last three pages of a manga's chapter. */
+const CHAPTER_END = 3 * WORDS_PER_MANGA_PAGE;
 
 /** A place the reader has come to, and about how many words fit on the screen there. */
 export interface Place {
   pos: Position;
   progress: number;
   line: string;
-  /** In a manga's chapter with no number: the numbered chapters before it (withChaptersRead). */
+  /** In a manga's chapter with no number, or on a numbered one's last page: the numbered chapters read by it (withChaptersRead). */
   chapters?: number;
   screen: number;
+  /** A manga's chapter ends on this screen. */
+  ends?: boolean;
 }
 
 /** A place the mark is moved to by the reader's word. */
-export type MarkPlace = Omit<Place, 'screen'>;
+export type MarkPlace = Omit<Place, 'screen' | 'ends'>;
 
 /** How a series read from a catalogue is laid out as it's open: chapters are added to it, and a copy may have more or fewer. */
 export interface SeriesLayout {
   /** How far through it a place is now, by its block (its chapter and page in it). */
   progressAt(block: number): number;
+  /** The words up to a place this far through it, when that isn't the same share of its words: its chapters have more or fewer pages. */
+  wordsAt?(progress: number): number | undefined;
 }
 
 export const screenWords = (screen: number) => Math.max(MIN_SCREEN, screen);
 
 /** A manga series' layout by the book as it's open (more chapters open as it's read); none for a book, or a manga's own file. */
 export function seriesLayout(book: () => LoadedBook): SeriesLayout | undefined {
-  const progressIn = () => {
+  const manga = () => {
     const now = book();
     if (now.kind !== 'manga') return undefined;
-    return now.progressAt;
+    return now;
   };
-  if (!progressIn()) return undefined;
-  return { progressAt: (block) => progressIn()?.(block) ?? 0 };
+  if (!manga()?.progressAt) return undefined;
+  return {
+    progressAt: (block) => manga()?.progressAt?.(block) ?? 0,
+    wordsAt: (progress) => manga()?.wordsAt?.(progress),
+  };
 }
 
 /** The chapters read by the time chapter i is reached when it has no number: up to the last numbered one before it. */
@@ -49,12 +60,15 @@ export function numberedBefore(chapters: Array<Pick<RemoteChapter, 'number'>>, i
   return 0;
 }
 
-/** A place in a manga's chapter with no number says the numbered chapters before it, for its order and the lists. */
-export function withChaptersRead(place: MarkPlace, book: LoadedBook): MarkPlace {
+/**
+ * A place in a manga's chapter with no number says the numbered chapters before it, for its order and
+ * the lists. So does one where a chapter ends (`ends`): that chapter is read.
+ */
+export function withChaptersRead(place: MarkPlace, book: LoadedBook, ends = false): MarkPlace {
   const plain: MarkPlace = { ...place };
   delete plain.chapters;
-  if (book.kind !== 'manga' || !book.readBefore) return plain;
-  const chapters = book.readBefore(place.pos);
+  if (book.kind !== 'manga' || !book.readBy) return plain;
+  const chapters = book.readBy(place.pos, ends);
   if (chapters === undefined) return plain;
   return { ...plain, chapters };
 }
@@ -95,13 +109,15 @@ const NEARLY = 0.9999;
  * Follows the reader through a book and keeps the mark: how far they've really read. Pages turned
  * no faster than anyone reads carry it on from where it is. A jump ahead (the contents, the
  * scrubber, pages flicked past) leaves it behind, unless the reader stays and reads three screens
- * on from there. Looking back, or going back to read a part again, never moves it back; reading on
- * past it from there carries it on. A finished book read again from well before its end starts a
- * new reading. `series`: a manga series' layout, whose mark goes by its chapters (shared marks.ts),
- * so it goes on past where the series ended before.
+ * on from there, or a manga's chapter to its end. Looking back, or going back to read a part again,
+ * never moves it back; reading on past it from there carries it on. A finished book read again from
+ * well before its end starts a new reading. `series`: a manga series' layout, whose mark goes by its
+ * chapters (shared marks.ts), so it goes on past where the series ended before, and the chapter after
+ * the mark's is no jump.
  */
 export function markTracker(start: ReadMark | undefined, words: number, series?: SeriesLayout) {
-  const total = Math.max(1, words);
+  /** The words up to a place this far through the book. */
+  const wordsIn = (progress: number) => series?.wordsAt?.(progress) ?? progress * Math.max(1, words);
   let mark = start;
   let last: { at: number; t: number } | null = null;
   /** Words the time since the last move would let anyone read, up to a couple of screens. */
@@ -130,9 +146,22 @@ export function markTracker(start: ReadMark | undefined, words: number, series?:
   const wordsTo = (m: ReadMark) => {
     if (series) {
       const block = placeInSeries(m);
-      if (block !== null) return series.progressAt(block) * total;
+      if (block !== null) return wordsIn(series.progressAt(block));
     }
-    return m.progress * total;
+    return wordsIn(m.progress);
+  };
+
+  /**
+   * Whether what's being read began at the chapter after the mark's, whatever was left of that one:
+   * its last pages are often credits, passed over or never opened.
+   */
+  const startsNextChapter = (m: ReadMark, screen: number) => {
+    if (!series) return false;
+    const block = placeInSeries(m);
+    if (block === null) return false;
+    const pastItsPages = Math.floor(block / PLACE_PER) * PLACE_PER + PLACE_PER - 1;
+    const next = wordsIn(series.progressAt(pastItsPages));
+    return Math.abs(run.from - next) <= screen;
   };
 
   /**
@@ -146,7 +175,7 @@ export function markTracker(start: ReadMark | undefined, words: number, series?:
     /** Words from the mark to a place this far through the book; none to one before it, or once it's finished. */
     ahead(progress: number): number {
       if (!mark || mark.progress >= 1) return 0;
-      return Math.max(0, progress * total - wordsTo(mark));
+      return Math.max(0, wordsIn(progress) - wordsTo(mark));
     },
     /** The mark from another device: the later one is kept, and the next place is where the book opens. */
     follow(other: ReadMark | undefined) {
@@ -161,19 +190,19 @@ export function markTracker(start: ReadMark | undefined, words: number, series?:
       const here = markOf(p, mark?.n ?? 0);
       if (series && mark && later(mark, here)) mark = { ...mark, progress: Math.min(NEARLY, p.progress) };
       else mark = here;
-      settle(p.progress * total, t);
+      settle(wordsIn(p.progress), t);
       return mark;
     },
     /** The reader says they've read up to here: the mark comes here, back or on, and reading on carries it. */
     set(p: MarkPlace, t = Date.now()): ReadMark {
       mark = markOf(p, mark?.n ?? 0);
-      settle(p.progress * total, t);
+      settle(wordsIn(p.progress), t);
       return mark;
     },
     /** The reader starts a new reading from here: the mark goes back, and being a later reading, stays back on every device. */
     restart(p: MarkPlace, t = Date.now()): ReadMark {
       mark = markOf(p, (mark?.n ?? 0) + 1);
-      settle(p.progress * total, t);
+      settle(wordsIn(p.progress), t);
       return mark;
     },
     /**
@@ -184,7 +213,7 @@ export function markTracker(start: ReadMark | undefined, words: number, series?:
       const here = markOf(p, mark?.n ?? 0);
       const screen = screenWords(p.screen);
       const cap = screen * 2 + 50;
-      const at = p.progress * total;
+      const at = wordsIn(p.progress);
       if (!mark) mark = here;
       const markAt = wordsTo(mark);
       if (!last) {
@@ -193,7 +222,7 @@ export function markTracker(start: ReadMark | undefined, words: number, series?:
         const readFromMark = !picked && outgrown(mark, here);
         if (readFromMark) run.from = markAt;
         // It opens on its last words, and was read to them: the mark was on that screen, or stood still.
-        const markOnScreen = mark.progress < 1 && total - markAt <= screen * 2;
+        const markOnScreen = mark.progress < 1 && wordsIn(1) - markAt <= screen * 2;
         if (p.progress >= 1 && (markOnScreen || readFromMark)) mark = here;
         return mark;
       }
@@ -210,9 +239,11 @@ export function markTracker(start: ReadMark | undefined, words: number, series?:
       }
       last = { at, t };
 
-      const fromMark = run.from <= markAt + screen;
+      const fromMark = run.from <= markAt + screen || startsNextChapter(mark, screen);
       const settledIn = run.read >= screen * 3;
-      if (reading && later(here, mark) && (fromMark || settledIn)) {
+      // A chapter jumped to and read to its end is read, however short.
+      const readToEnd = p.ends === true && run.read >= CHAPTER_END;
+      if (reading && later(here, mark) && (fromMark || settledIn || readToEnd)) {
         mark = here;
       } else if (mark.progress >= 1 && settledIn && run.from < markAt - screen * 10) {
         mark = markOf(p, (mark.n ?? 0) + 1);

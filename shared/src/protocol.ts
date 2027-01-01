@@ -127,7 +127,7 @@ export const ReadMark = z.object({
   progress: z.number().min(0).max(1),
   line: z.string().max(1000),
   n: z.number().int().nonnegative().optional(),
-  /** In a manga's chapter with no number (an extra): the numbered chapters read before it, for the lists. */
+  /** For the lists, in a manga's chapter with no number (an extra): the numbered chapters read before it. On a numbered one's last page: those read with it. */
   chapters: z.number().int().nonnegative().max(1_000_000).optional(),
 });
 export type ReadMark = z.infer<typeof ReadMark>;
