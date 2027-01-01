@@ -53,6 +53,16 @@ export interface PhononFiles {
   config: Uint8Array;
 }
 
+/**
+ * Whether Phonon crashed, rather than refused what it was given (a text with no words, a voice file
+ * that isn't one). After a crash every call to it in this worker fails, in every language: only a new
+ * worker reads again. A crash is WebAssembly's own error, or RangeError once it's out of stack.
+ */
+export function crashed(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return err.name === 'RuntimeError' || err.name === 'RangeError';
+}
+
 export class Phonon {
   /** Each voice loaded, by its key, as the model numbers it. */
   private voices = new Map<string, number>();

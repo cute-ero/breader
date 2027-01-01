@@ -21,6 +21,10 @@ Decisions: ADRs [0002](../adr/0002-one-engine.md), [0005](../adr/0005-phonon-voi
 - The server image is Debian (`node:24-trixie-slim`) for native ONNX.
 - The engine runs a worker for each core but one unless `ENGINE_WORKERS` says (home's 6); panels only as many as
   their threads fit. The admin page's Infra part shows the voice's speed there.
+- A crash in Phonon breaks every language in its worker for good, so the pool ends that worker and says the sentence once
+  more in a new one in its slot (`run` in `threadPool`, `serve.ts`; `crashed`, `shared/src/speech.ts`). Measured on a
+  busy Mac with real crashes: 0.3 to 0.4 s more than the sentence takes, with 1 worker or 6, and 2 s at the very worst; not
+  measured on the ThinkPad. Crashed twice, the sentence fails (`speech_failed`). A text with no words is only refused, and its worker stays.
 - Engine scheduling lives inside `server/src/engine/serve.ts` (`/v1/submit`, ADR 0008), with a `/v1/run` fallback in
   `server/src/engine/index.ts` for older engines without `info.scheduler` (e.g. Modal before redeploy).
 

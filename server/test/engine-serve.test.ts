@@ -341,6 +341,20 @@ parentPort.on('message', ({ id, body }) => parentPort.postMessage({ id, ok: true
     }
   });
 
+  it('gives a page’s panels back when its worker stops, as its pixels went with it', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'breader-pool-'));
+    const file = join(dir, 'stops.mjs');
+    await writeFile(file, `import { parentPort } from 'node:worker_threads';\nparentPort.on('message', () => process.exit(3));`);
+    const pool = threadPool(1, pathToFileURL(file));
+    try {
+      const body = await cut(new Uint8Array(3), '/m/live.onnx', 22);
+      await expect(pool.run(0, body, [body.px.buffer as ArrayBuffer], [])).rejects.toMatchObject({ message: 'The engine\'s worker stopped (3).', stopped: true });
+    } finally {
+      await pool.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('lets an idle worker go at once', async () => {
     const { pool, dir } = await slowPool();
     try {

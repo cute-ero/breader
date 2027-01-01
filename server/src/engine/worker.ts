@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { parentPort, workerData } from 'node:worker_threads';
 import { Mp3Encoder } from '@breezystack/lamejs';
 import * as ort from 'onnxruntime-node';
-import { Phonon, PHONON_RATE } from '@breader/shared/speech';
+import { crashed, Phonon, PHONON_RATE } from '@breader/shared/speech';
 import { findPanels, takesOf } from '@breader/shared/panels';
 import type { Lang } from '@breader/shared/voices';
 import { isSpeechModel, type VoiceFiles } from '../speech/files.ts';
@@ -53,7 +53,8 @@ export interface Answer {
   h?: number;
 }
 
-export type Reply = { id: number; ok: true; answer: Answer } | { id: number; ok: false; error: string };
+/** `broken`: its voice crashed, so every sentence after would fail here too. The pool ends this worker (serve.ts). */
+export type Reply = { id: number; ok: true; answer: Answer } | { id: number; ok: false; error: string; broken: boolean };
 
 /** MP3 at this many kilobits a second: clear for speech, about 22 MB an hour. */
 const KBPS = 48;
@@ -176,7 +177,7 @@ parentPort!.on('message', (m: Message) => {
       await drop(m.drop);
       r = { id: m.id, ok: true, answer: await handle(m.body) };
     } catch (err) {
-      r = { id: m.id, ok: false, error: err instanceof Error ? err.message : String(err) };
+      r = { id: m.id, ok: false, error: err instanceof Error ? err.message : String(err), broken: crashed(err) };
     }
     const moved = r.ok && r.answer.mp3?.buffer instanceof ArrayBuffer ? [r.answer.mp3.buffer] : [];
     parentPort!.postMessage(r, moved);

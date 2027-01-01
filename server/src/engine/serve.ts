@@ -123,12 +123,19 @@ export function speedMeter(keep = SPEED_OF) {
   };
 }
 
-/** Worker threads, by slot, each started when first given a job. */
+/**
+ * Worker threads, by slot, each started when first given a job. One whose voice crashed is ended, and
+ * its sentence said once more in a new one in the same slot, ready in about a fifth of a second on a
+ * Mac. Crashed again, the sentence fails: it's what breaks the voice.
+ */
 export interface Pool {
   run(slot: number, body: Body, transfer: ArrayBuffer[], drop: string[]): Promise<Answer>;
   stop(slot: number): void;
   close(): Promise<void>;
 }
+
+/** A job whose worker is gone, and all it held with it. */
+const stoppedError = (what: string) => Object.assign(new Error(what), { stopped: true });
 
 export function threadPool(threads: number, file?: URL): Pool {
   const workers = new Map<number, Worker>();
@@ -164,8 +171,16 @@ export function threadPool(threads: number, file?: URL): Pool {
       const p = pending.get(r.id);
       if (!p) return;
       pending.delete(r.id);
-      if (r.ok) p.resolve(r.answer);
-      else p.reject(new Error(r.error));
+      if (r.ok) {
+        p.resolve(r.answer);
+      } else if (r.broken) {
+        log.warn({ slot, err: r.error }, 'the voice crashed, so its worker is let go');
+        // Another job it held may have said so already, and the slot has its new worker.
+        if (workers.get(slot) === w) letGo(slot);
+        p.reject(stoppedError(r.error));
+      } else {
+        p.reject(new Error(r.error));
+      }
       if (leaving.has(w)) endIfIdle(w);
     });
     w.on('error', (err) => log.error({ err, slot }, 'engine worker failed'));
@@ -175,7 +190,7 @@ export function threadPool(threads: number, file?: URL): Pool {
       for (const [id, p] of pending) {
         if (p.w !== w) continue;
         pending.delete(id);
-        p.reject(Object.assign(new Error(`The engine's worker stopped (${code}).`), { stopped: true }));
+        p.reject(stoppedError(`The engine's worker stopped (${code}).`));
       }
     });
     workers.set(slot, w);
@@ -183,25 +198,36 @@ export function threadPool(threads: number, file?: URL): Pool {
     return w;
   }
 
+  function send(slot: number, body: Body, transfer: ArrayBuffer[], drop: string[]): Promise<Answer> {
+    // Stopping: the API asks again elsewhere, or here once the engine is back.
+    if (closed) return Promise.reject(Object.assign(stoppedError('The engine is stopping.'), { off: true }));
+    // Phonon's WebAssembly memory never goes back to the system while its thread lives, so letting
+    // go of it ends the worker. Anything else it held opens again in the new one when next wanted.
+    if (drop.some(isSpeechModel)) letGo(slot);
+    const w = workers.get(slot) ?? start(slot);
+    const id = next++;
+    return new Promise<Answer>((resolve, reject) => {
+      pending.set(id, { w, resolve, reject });
+      try {
+        w.postMessage({ id, body, drop }, transfer);
+      } catch (err) {
+        // Never sent, so it isn't the worker's to answer: left waiting, the worker could never end.
+        pending.delete(id);
+        reject(err);
+      }
+    });
+  }
+
   return {
-    run(slot, body, transfer, drop) {
-      // Stopping: the API asks again elsewhere, or here once the engine is back.
-      if (closed) return Promise.reject(Object.assign(new Error('The engine is stopping.'), { stopped: true, off: true }));
-      // Phonon's WebAssembly memory never goes back to the system while its thread lives, so letting
-      // go of it ends the worker. Anything else it held opens again in the new one when next wanted.
-      if (drop.some(isSpeechModel)) letGo(slot);
-      const w = workers.get(slot) ?? start(slot);
-      const id = next++;
-      return new Promise<Answer>((resolve, reject) => {
-        pending.set(id, { w, resolve, reject });
-        try {
-          w.postMessage({ id, body, drop }, transfer);
-        } catch (err) {
-          // Never sent, so it isn't the worker's to answer: left waiting, the worker could never end.
-          pending.delete(id);
-          reject(err);
-        }
-      });
+    async run(slot, body, transfer, drop) {
+      try {
+        return await send(slot, body, transfer, drop);
+      } catch (err) {
+        if (!(err as { stopped?: boolean }).stopped) throw err;
+        // A page's pixels went with the worker, so it can't be tried again from here.
+        if (body.type === 'panels') throw err;
+        return await send(slot, body, transfer, []);
+      }
     },
     stop(slot) {
       letGo(slot);

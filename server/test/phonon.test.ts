@@ -40,7 +40,7 @@ vi.mock('phonon-tts/raw', () => {
   return { initSync: () => {}, Model };
 });
 
-const { Phonon, softStart } = await import('@breader/shared/speech');
+const { crashed, Phonon, softStart } = await import('@breader/shared/speech');
 const none = new Uint8Array(0);
 
 describe('Phonon', () => {
@@ -55,5 +55,31 @@ describe('Phonon', () => {
     softStart(clip);
     expect(said).toEqual(clip);
     expect(calls).toEqual(['start', 'stop', 'start', 'stop']);
+  });
+});
+
+describe('a crash', () => {
+  // WebAssembly with two functions: `a` traps, and `b` calls itself for ever.
+  const bytes = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60, 0x00, 0x00, 0x03, 0x03, 0x02, 0x00, 0x00,
+    0x07, 0x09, 0x02, 0x01, 0x61, 0x00, 0x00, 0x01, 0x62, 0x00, 0x01, 0x0a, 0x0a, 0x02, 0x03, 0x00, 0x00, 0x0b, 0x04, 0x00, 0x10, 0x01, 0x0b,
+  ]);
+  // The server's types have no WebAssembly.
+  interface Wasm { Module: new (b: Uint8Array) => object; Instance: new (m: object) => { exports: Record<string, () => void> } }
+  const { Module, Instance } = (globalThis as unknown as { WebAssembly: Wasm }).WebAssembly;
+  const { a, b } = new Instance(new Module(bytes)).exports;
+  const errorOf = (f: () => void) => {
+    try {
+      f();
+    } catch (err) {
+      return err;
+    }
+  };
+
+  it('is told from a text Phonon only refuses', () => {
+    expect(crashed(errorOf(a))).toBe(true);
+    expect(crashed(errorOf(b))).toBe(true);
+    expect(crashed(new Error('nothing to synthesize: the text is empty'))).toBe(false);
+    expect(crashed('nothing to synthesize')).toBe(false);
   });
 });
