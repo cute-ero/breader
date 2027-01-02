@@ -62,6 +62,11 @@ How many cores it gets: [servers.md](servers.md).
   that was measured (`shared/src/japanese-spellings.ts`); any other is spelled a syllable at a time, only with an ending
   ("-san"), as "Arizona" looks Japanese too. The page shows the name as it's written, and the reader's own way
   (`voice/sayas.ts`) always wins. How they were picked: [voice-eval.md](../voice-eval.md), Japanese names.
+- So are Chinese names (`withChineseSaid`, `shared/src/chinese-names.ts`): "Qin" is heard as "kin". In any English book only
+  those that can't be anything else; in a Chinese one (`readsAsChinese`, `voice/chineseBook.ts`, told from its names once as a
+  voice first reads it) every name made of Chinese syllables. An audiobook's too (`audiobook/plan.ts`).
+- A game's short forms ("5 HP", "Lv. 5"), a number that ends a line and Chinese brackets are made ready for English voices in
+  `spokenIn` (`shared/src/spoken-newer.ts`), on devices and the server alike: [voice-eval.md](../voice-eval.md), Short forms.
 - Models come from R2 `breader-models` (`infra/models.mjs`). No uploads.
 - A new `phonon-tts` changes only its small runtime (`RUNTIME`, `voice/catalog.ts`), never the models. A device fetches it
   by itself, with no download asked about (`missingAll`, `voice/speaker.ts`).

@@ -25,7 +25,7 @@ const CLOSERS = /["”’)\]]*/y;
 const CLOSERS_NEW = /["”’“)\]»›」』）】〉》]*/y;
 const SPACES = /\s*/y;
 
-const ABBREV = /(?:^|[\s"“‘([])(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|e\.g|i\.e|no|p|pp|vol|ch|fig)\.$/i;
+const ABBREV = /(?:^|[\s"“‘([])(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|e\.g|i\.e|no|p|pp|vol|ch|fig|lv|lvl)\.$/i;
 /**
  * One capital and a full stop is an initial, as in "O. Henry", so it doesn't end the sentence. Not
  * "I", which ends a sentence far more often ("So did I."). Gets "Plan B. Then" and "I. M. Pei" wrong.

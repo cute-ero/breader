@@ -41,7 +41,7 @@ describe('a PDF’s audiobook', () => {
 });
 
 describe('a book’s words', () => {
-  const planned = (html: string, lang: 'no' | 'ja') => {
+  const planned = (html: string, lang: 'en' | 'fr' | 'no' | 'ja') => {
     book = opened({ title: '', html });
     return planOf({} as BookRecord, lang);
   };
@@ -53,6 +53,13 @@ describe('a book’s words', () => {
 
   it('are said by their reading where the book has one', async () => {
     expect((await planned('<p>彼は<ruby>弱虫<rt data-reading="よわむし"></rt></ruby>だ。</p>', 'ja')).parts).toEqual([['彼はよわむしだ。']]);
+  });
+
+  it('have a Chinese book’s names spelled for the voice, and are counted as written', async () => {
+    const html = '<p>Zhang Yan met Xu Shi.</p><p>Qin Yan left.</p>';
+    expect(await planned(html, 'en')).toMatchObject({ parts: [['Jahng Yen met Shyoo Sher.'], ['Chin Yen left.']], words: 8 });
+    expect((await planned(html, 'fr')).parts).toEqual([['Zhang Yan met Xu Shi.'], ['Qin Yan left.']]);
+    expect((await planned('<p>Yan met Shi.</p>', 'en')).parts).toEqual([['Yan met Shi.']]);
   });
 
   it('are counted by their letters in Japanese', async () => {

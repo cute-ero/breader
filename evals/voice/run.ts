@@ -14,7 +14,7 @@ import { langOfCase, loadVoices, piecesOf, speak, turnsOf, voiceOf, type Case } 
  * the word checks must fail it, or they can't be trusted.
  *
  *   npx tsx evals/voice/run.ts                      every case, 3 runs
- *   npx tsx evals/voice/run.ts --only w-titles      one case
+ *   npx tsx evals/voice/run.ts --only w-titles      one case, or a few with commas
  *   npx tsx evals/voice/run.ts --lang ja            one language's cases
  *   npx tsx evals/voice/run.ts --save dev           keeps the results as results/dev.json
  *   npx tsx evals/voice/run.ts --against results/dev.json
@@ -115,15 +115,15 @@ export function scoreOver(results: CaseResult[], both: CaseResult[]): number {
 /** The language a result's case is in. */
 const langIn = (cases: Case[], r: CaseResult): Lang => langOfCase(cases.find((c) => c.id === r.id)!);
 
-/** The cases asked for: all, one (`--only`), or a language's (`--lang`). */
+/** The cases asked for: all, some by name (`--only`), or a language's (`--lang`). */
 async function casesAsked(): Promise<Case[]> {
   const english = (await readJson<{ cases: Case[] }>(join(HERE, 'cases.json'))).cases;
   const others = (await readJson<{ cases: Case[] }>(join(HERE, 'cases-langs.json'))).cases;
-  const only = option('only');
+  const only = option('only')?.split(',');
   const lang = option('lang');
   if (lang && !isLang(lang)) throw new Error(`Not a language read aloud: ${lang}`);
   let cases = [...english, ...others];
-  if (only) cases = cases.filter((c) => c.id === only);
+  if (only) cases = cases.filter((c) => only.includes(c.id));
   if (lang) cases = cases.filter((c) => langOfCase(c) === lang);
   if (cases.length === 0) throw new Error(`No case ${only ?? lang}`);
   return cases;

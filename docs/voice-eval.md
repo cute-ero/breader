@@ -87,6 +87,40 @@ all six pass with it; `n-english`, whose English names must stay as they are, pa
   character is called by ("Penguin-san") are listed (`ENGLISH`): add one there when it's heard wrong.
 - Heard as Japanese, Whisper writes "dash" as a hyphen, so only `n-endings-heard`, heard as English, can catch it.
 
+## Chinese names (2027-01-02, the cases starting `h-`)
+
+An English voice reads "Qin" as "kin", "Qilin" as "kylan", "Zhou Enlai" as "Zhu and Lai" and "qi" as "key".
+`shared/src/chinese-names.ts` cuts a name into its syllables and spells each for it (`chinese-spellings.ts`).
+
+- In any English book only a word that can't be another language's is spelled: one with zh, x, q, iang, uang, iong
+  or a last iu, all of Chinese syllables. A book with 3 such names, one in every 1,000 words, is a Chinese one
+  (`isChineseBook`): there every capitalised word made of Chinese syllables is a name ("Shi Yan").
+- English words and other languages' names made of the same letters ("taxi", "Quran", "Susan") are listed in
+  `english-lookalikes.ts`. Add one there when it's heard wrong.
+- How a spelling was picked: a few for each of 396 syllables, in 10 voices, heard as Chinese. Then as written against
+  the pick, in 4 voices that had no part in picking (0 is the same sound, 1 is nothing like it; a Chinese voice gets 0.19):
+
+  | | As written | Spelled |
+  | --- | --- | --- |
+  | 120 names that had no part in picking | 0.635 | 0.566 |
+  | Words of the genre (qi, dantian, gege) | 0.654 | 0.565 |
+
+- An English voice has no tones, and no sound for some letters, so names come nearer, never to how a Chinese voice says them.
+- Over 480 sentences of a real book, the words that aren't names are heard as before.
+- Names take about as long as before (3 syllables: 1.76 s, now 1.82 s). Slowing Phonon itself (`duration_delta`)
+  by 8% or 15% made no word clearer: 4.2% heard wrong as it is, 5.4% and 3.7% slower.
+
+## Short forms (2027-01-02, the cases starting `g-`)
+
+- After a number the voices take capitals for a unit: "5 HP" was heard as "five ounce pounds", "30 MP" as "30 miles per
+  hour". `shared/src/short-forms.ts` spells the letters out, and says ATK, STR and the like as words, beside a number only.
+- "Lv. 5" is one piece, not the end of a sentence (`ABBREV`, `reader/sentences.ts`), and "HP 350/500" is "350 out of 500".
+- A whole number that ends a line got a piece of a word after it in all 8 voices: "We lost 250." as "250 points" or
+  "250 pine". In words it's right in all 8 (`shared/src/last-number.ts`). So do a last percent ("10%]" as "10 per d")
+  and a last count that looks like a year, only after its name ("HP: 7100"). Years, prices, times, scores and numbers
+  such as 747 stay in digits, as they're said in ways of their own.
+- Chinese brackets and marks (【】「」《》！) made the voice babble: they're English ones, or a space (`spoken-newer.ts`).
+
 ## What Whisper can't judge
 
 - Nynorsk: Whisper writes it as Bokmål. That case only checks that nothing is lost.

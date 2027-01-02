@@ -33,6 +33,7 @@ import { MangaView } from './MangaView';
 import { unlockMusic, useMusic } from './music';
 import { overlaps, usePacing, type Spot } from './pacing';
 import { PdfView } from './PdfView';
+import { readsAsChinese } from './voice/chineseBook';
 import { castInSeries, castMarked, settlePicks } from './voice/cast';
 import { useServerSeat } from './serverPanels';
 import { checkDevice } from './able';
@@ -169,6 +170,7 @@ export function Reader({ record, title, color, book, initial, latest, closing = 
   const language = {
     book: record,
     browser: readsInBrowser(record.id),
+    isChinese: () => readsAsChinese(book),
     onOther: (code: string, from?: Sentence | 'top') => setOther({ code, from }),
     onAsk: (from?: Sentence | 'top') => setAskingLang({ from }),
   };

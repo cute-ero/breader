@@ -96,7 +96,7 @@ const reached: number[] = [];
 let broken = false;
 const listen = {
   at: () => 0,
-  from: async () => page.filter((s) => s.block >= shown.from),
+  from: async () => (sections[0] ?? page).filter((s) => s.block >= shown.from),
   section: async (i: number) => {
     if (broken) throw new Error('Broken.');
     return sections[i] ?? null;
@@ -115,10 +115,10 @@ const marksFor = (made: string): Marks => marksOf({ made, sections: ['p0'], narr
 
 let narration: ReturnType<typeof useNarration>;
 let root: ReturnType<typeof createRoot>;
-interface Now { marks?: Marks | null; loc?: Loc | null; lang?: string }
+interface Now { marks?: Marks | null; loc?: Loc | null; lang?: string; chinese?: boolean }
 let now: Now = {};
-function Book({ marks = null, loc = null, lang = 'en' }: Now) {
-  narration = useNarration(view, true, loc, () => {}, { title: 'A' }, undefined, undefined, marks, 'b1', { book: { id: 'b1', source: 'upload', lang }, browser: lang !== 'en', onOther: () => {}, onAsk: () => {} } as unknown as Parameters<typeof useNarration>[9]);
+function Book({ marks = null, loc = null, lang = 'en', chinese = false }: Now) {
+  narration = useNarration(view, true, loc, () => {}, { title: 'A' }, undefined, undefined, marks, 'b1', { book: { id: 'b1', source: 'upload', lang }, browser: lang !== 'en', isChinese: () => chinese, onOther: () => {}, onAsk: () => {} } as unknown as Parameters<typeof useNarration>[9]);
   return null;
 }
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 150)); });
@@ -172,6 +172,17 @@ beforeEach(async () => {
 afterEach(() => act(() => root.unmount()));
 
 const onServer = () => { place.state = { allowed: true }; };
+
+describe('a Chinese name', () => {
+  for (const [book, chinese, heard] of [['a Chinese book', true, 'Sher Yen bowed.'], ['any other', false, 'Shi Yan bowed.']] as const) {
+    it(`in ${book} is given to the voice as “${heard}”`, async () => {
+      sections = { 0: [{ ...page[0], text: 'Shi Yan bowed.' }] };
+      await show({ chinese });
+      await play();
+      expect(spoken).toEqual([heard]);
+    });
+  }
+});
 
 describe('a sentence whose sound can’t be had for a while', () => {
   for (const where of ['the server', 'this device']) {

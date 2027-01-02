@@ -5,6 +5,7 @@ import { sentencesIn } from '../../frontend/src/features/reader/sentences.ts';
 import { framed } from '../../frontend/src/features/reader/voice/frame.ts';
 import { inTwo, type Marks } from '../../frontend/src/features/reader/voice/two.ts';
 import { makeFiles } from '../../server/src/speech/files.ts';
+import { chineseIn } from '../../shared/src/chinese-names.ts';
 import { Phonon, PHONON_RATE } from '../../shared/src/speech.ts';
 import { langOf, readersIn, type Lang } from '../../shared/src/voices.ts';
 
@@ -37,6 +38,8 @@ export interface Case {
   maxCer?: number;
   /** Its paragraphs are Japanese names: each is heard alone, as Japanese, and `maxCer` is over them all. */
   names?: boolean;
+  /** It's from a Chinese book in English, where more names are known for one (voice/chineseBook.ts). */
+  chinese?: boolean;
   /** The pieces its paragraphs must be cut into, exactly. */
   pieces?: string[];
   wrong?: string;
@@ -138,7 +141,8 @@ export function piecesOf(c: Case): Piece[] {
       pieceVoice = c.lines[s.who].voice;
     }
     const own = readingsWithin(readingsOver(c, c.paras[s.block]), s.start, s.end);
-    return { text: s.text, said: saidAs(s.text, own), voice: pieceVoice, block: s.block, turn: 0 };
+    const names = c.chinese ? chineseIn(s.text, true) : [];
+    return { text: s.text, said: saidAs(s.text, [...own, ...names]), voice: pieceVoice, block: s.block, turn: 0 };
   });
   if (!c.voices) return once;
   const out: Piece[] = [];

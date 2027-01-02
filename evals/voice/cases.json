@@ -204,6 +204,53 @@
       "maxCer": 0.13
     },
     {
+      "id": "g-short-forms",
+      "paras": ["Only lost 5 HP.", "The spell cost 30 MP.", "He dealt 900 DPS that day.", "It was an MMORPG.", "You have slain a Lv. 5 Goblin.", "ATK +50, DEF +20."],
+      "voices": ["phonon:hugh", "phonon:everly", "phonon:maeve", "phonon:miles"],
+      "say": [["5 hp", "five hp"], ["30 mp"], ["900 dps"], ["mmorpg"], ["level 5 goblin", "level five goblin"], ["attack plus 50", "attack 50"], ["defense plus 20", "defence plus 20", "defense 20"]],
+      "never": ["pounds", "poems", "miles", "arts", "hours", "per second", "person"],
+      "wrong": "Only lost five arts poems. The spell cost thirty miles pounds."
+    },
+    {
+      "id": "g-last-number",
+      "paras": ["We lost 250.", "HP 350/500", "Attack plus 20.", "HP: 7100", "[Abyss Warrior: HP increased by 10%]"],
+      "voices": ["phonon:hugh", "phonon:everly", "phonon:maeve", "phonon:miles"],
+      "say": [["we lost 250"], ["350 out of 500"], ["attack plus 20"], ["7100"], ["by 10", "by ten percent"]],
+      "never": ["250 points", "250 pounds", "250 pound", "250 pone", "500 points", "500 pointer", "500 ponder", "20 bar", "20 burr", "20 bear", "20 there", "7100 pund", "7100 porny", "10 per", "10 per d", "10 per t", "percent per"],
+      "wrong": "We lost two hundred and fifty points."
+    },
+    {
+      "id": "g-brackets",
+      "paras": ["【Maximum reward: No limit】", "「…… It’s supreme starfire.", "《The Nine Winds》（rare）！"],
+      "voices": ["phonon:hugh", "phonon:everly"],
+      "maxWer": 0.1
+    },
+    {
+      "id": "h-names",
+      "chinese": true,
+      "paras": ["Qin Haitian bowed.", "Zhou Enlai sat down.", "Zhang Guoqing laughed.", "The Qilin slept.", "Fang Yuan left."],
+      "voices": ["phonon:hugh", "phonon:everly", "phonon:delia", "phonon:spencer"],
+      "say": [["qi lin", "qilin", "chi lin", "chilin", "chee lin"], ["guoqing", "guo qing", "guo ching"]],
+      "never": ["kilin", "kilen", "kylan", "guoking", "guokin", "guuking", "and lai", "zhuan lai"],
+      "wrong": "Kin Hay tan bowed. Zhu and Lai sat down. Zhang Guo king laughed. The kylin slept."
+    },
+    {
+      "id": "h-words",
+      "chinese": true,
+      "paras": ["He drew the qi into his dantian.", "It lay ten li away.", "“Gege, wait!” she cried."],
+      "voices": ["phonon:hugh", "phonon:everly", "phonon:maeve", "phonon:miles"],
+      "say": [["chi into his", "qi into his", "chee into his"]],
+      "never": ["key", "lie away", "danchan", "danchin", "dancin", "gedge"],
+      "wrong": "He drew the key into his danchin. It lay ten lie away."
+    },
+    {
+      "id": "h-english",
+      "chinese": true,
+      "paras": ["He took a taxi to the boxing match in China.", "You can change the date, she said.", "Lexi ran a long race with Elena and Simone.", "Hang on! Gang up on the men and take a chance."],
+      "voices": ["phonon:hugh", "phonon:everly"],
+      "maxWer": 0.1
+    },
+    {
       "id": "n-english",
       "paras": ["Karen, Megan and Susan drove from Arizona to Minnesota.", "Naomi and Ken saw Yosemite in June."],
       "voices": ["phonon:everly", "phonon:hugh"],

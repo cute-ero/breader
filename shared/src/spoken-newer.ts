@@ -1,11 +1,15 @@
+import { withChineseSaid } from './chinese-names.ts';
 import { withNamesSaid } from './japanese-names.ts';
+import { withLastNumberSaid } from './last-number.ts';
+import { withShortForms } from './short-forms.ts';
 import type { Lang } from './voices.ts';
 
 /*
  * A line made ready for Phonon in the ten newer languages (ADR 0006), for the few things their
  * models read wrong (found by the voice eval, evals/voice/). Phonon still does the rest: numbers,
- * dates, money, titles. The first five languages are said as they're written, but for the Japanese
- * names in an English book (japanese-names.ts).
+ * dates, money, titles. The first five languages are said as they're written, but for what an English
+ * book has from elsewhere: Japanese and Chinese names (japanese-names.ts, chinese-names.ts), a game's
+ * short forms (short-forms.ts), a number that ends a line (last-number.ts) and Chinese brackets.
  */
 
 const AS_WRITTEN = new Set<Lang>(['fr', 'de', 'es', 'pt']);
@@ -60,9 +64,26 @@ function spokenJapanese(text: string): string {
   return `、${out}`;
 }
 
+/** Chinese and Japanese brackets left in an English book: the voice has no such letters, and babbles at them. */
+const QUOTES_OPEN = /[「『]\s*/g;
+const QUOTES_CLOSE = /\s*[」』]/g;
+const BRACKETS = /\s*[【】〈〉《》〔〕〖〗]\s*/g;
+/** Its marks, as English has them. */
+const WIDE_MARKS: Record<string, string> = { '！': '!', '？': '?', '，': ', ', '。': '. ', '：': ': ', '；': '; ', '、': ', ', '（': ' (', '）': ') ', '～': ' ' };
+const WIDE_MARK = /[！？，。：；、（）～]/g;
+
+function spokenEnglish(text: string): string {
+  const line = text
+    .replace(QUOTES_OPEN, '“')
+    .replace(QUOTES_CLOSE, '”')
+    .replace(BRACKETS, ' ')
+    .replace(WIDE_MARK, (mark) => WIDE_MARKS[mark]);
+  return withNamesSaid(withChineseSaid(withLastNumberSaid(withShortForms(line))));
+}
+
 /** `text` as Phonon should read it in a language. */
 export function spokenIn(lang: Lang, text: string): string {
-  if (lang === 'en') return withNamesSaid(text);
+  if (lang === 'en') return spokenEnglish(text);
   if (AS_WRITTEN.has(lang)) return text;
   const line = text.replace(NO_SOUND, ' ').trimStart().replace(OPENING_MARKS, '$1');
   if (lang === 'ja') return spokenJapanese(line);

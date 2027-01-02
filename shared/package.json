@@ -10,6 +10,8 @@
     "./audiobook": "./src/audiobook.ts",
     "./ai": "./src/ai.ts",
     "./castPicks": "./src/castPicks.ts",
+    "./chinese-names": "./src/chinese-names.ts",
+    "./chinese-spellings": "./src/chinese-spellings.ts",
     "./extensions": "./src/extensions.ts",
     "./feedback": "./src/feedback.ts",
     "./genres": "./src/genres.ts",

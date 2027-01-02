@@ -59,7 +59,7 @@ let narration: ReturnType<typeof useNarration>;
 const openSheet = vi.fn();
 let root: ReturnType<typeof createRoot>;
 function Book({ marks }: { marks: Marks | null }) {
-  narration = useNarration(view, true, null, openSheet, { title: 'A' }, undefined, undefined, marks, 'b1', { book: { id: 'b1', lang: 'en' }, browser: false, onOther: () => {}, onAsk: () => {} } as unknown as Parameters<typeof useNarration>[9]);
+  narration = useNarration(view, true, null, openSheet, { title: 'A' }, undefined, undefined, marks, 'b1', { book: { id: 'b1', lang: 'en' }, browser: false, isChinese: () => false, onOther: () => {}, onAsk: () => {} } as unknown as Parameters<typeof useNarration>[9]);
   return null;
 }
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 120)); });

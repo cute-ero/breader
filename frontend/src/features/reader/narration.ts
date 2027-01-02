@@ -47,13 +47,15 @@ export interface Language {
   book: Pick<BookRecord, 'id' | 'source' | 'lang' | 'fileId'>;
   /** Read in the browser's own voice: a language with no voices here, as the reader chose. */
   browser: boolean;
+  /** Whether it's a Chinese book in English (voice/chineseBook.ts). */
+  isChinese: () => boolean;
   /** Play was pressed on a book in a language with no voices here, not chosen for the browser's voice: from where it was to start. */
   onOther: (code: string, from?: Sentence | 'top') => void;
   /** Play was pressed on a book whose language can't be told: the reader is asked it, and where it was to start. */
   onAsk: (from?: Sentence | 'top') => void;
 }
 
-const NO_LANGUAGE: Language = { book: { id: '', source: 'sample' }, browser: false, onOther: () => {}, onAsk: () => {} };
+const NO_LANGUAGE: Language = { book: { id: '', source: 'sample' }, browser: false, isChinese: () => false, onOther: () => {}, onAsk: () => {} };
 
 /** A stretch of a chapter's block (a PDF: of the page's text) to say in one go. */
 export interface Sentence {
@@ -259,8 +261,8 @@ const both = (lang: Lang) => {
   return [p.F, p.M];
 };
 
-/** A sentence as a voice of this language says it: the reader's own words for some of it, and its book's readings. */
-export const saidFor = (s: Sentence, lang: Lang) => respell(s.text, lang, readingsWithin(s.readings ?? [], s.start, s.end)).said;
+/** A sentence as a voice of this language says it: the reader's own words for some of it, and its book's readings and Chinese names. */
+export const saidFor = (s: Sentence, lang: Lang, chinese = false) => respell(s.text, lang, readingsWithin(s.readings ?? [], s.start, s.end), chinese).said;
 
 const keyOf = (s: Sentence) => `${s.section}.${s.block}.${s.start}`;
 const holds = (r: Sentence) => (s: Sentence) => s.section === r.section && (r.pic !== undefined ? s.pic === r.pic : s.block === r.block && s.start <= r.start && r.start < s.end);
@@ -464,7 +466,7 @@ export function useNarration(view: RefObject<ViewHandle | null>, active: boolean
       if (!c) {
         const v = voiceOf(s);
         const mine = clips;
-        c = synth(v, saidFor(s, v.lang), () => live() && clips === mine);
+        c = synth(v, saidFor(s, v.lang, lang.current.isChinese()), () => live() && clips === mine);
         c.catch(() => {});
         clips.set(k, c);
       }

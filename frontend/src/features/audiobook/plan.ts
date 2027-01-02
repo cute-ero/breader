@@ -2,8 +2,10 @@ import type { BookRecord, LoadedBook } from '../../books/types';
 import { readingsIn, saidAs } from '../../books/furigana';
 import { openApart } from '../../books/load';
 import { collectBlocks, isQuiet } from '../reader/dom';
+import { withChineseSaid } from '@breader/shared/chinese-names';
 import type { Lang } from '@breader/shared/voices';
 import { sentencesIn, wordsIn } from '../reader/narration';
+import { readsAsChinese } from '../reader/voice/chineseBook';
 
 /*
  * What an audiobook reads: the book's paragraphs and headings in order, each as its sentences, as
@@ -40,6 +42,7 @@ function planned(book: LoadedBook, lang: Lang): Plan {
   const parts: string[][] = [];
   const chapters: Chapter[] = [];
   let words = 0;
+  const chinese = lang === 'en' && readsAsChinese(book);
   for (const section of book.sections) {
     const from = parts.length;
     const doc = new DOMParser().parseFromString(section.html, 'text/html');
@@ -49,7 +52,7 @@ function planned(book: LoadedBook, lang: Lang): Plan {
       if (!text) continue;
       const said = sentencesIn(text, 0, lang).map(([a, b]) => text.slice(a, b).trim()).filter(Boolean);
       if (!said.length) continue;
-      parts.push(said);
+      parts.push(chinese ? said.map((sentence) => withChineseSaid(sentence, true)) : said);
       words += wordsIn(text);
     }
     if (parts.length > from) chapters.push({ title: section.title || `Part ${chapters.length + 1}`, from });

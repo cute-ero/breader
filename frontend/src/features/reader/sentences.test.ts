@@ -9,6 +9,10 @@ import { sentencesIn } from './sentences';
 /** The sentences found in a language, as text without the spaces around them. */
 const split = (text: string, lang?: string) => sentencesIn(text, 0, lang).map(([a, b]) => text.slice(a, b).trim());
 
+it('keeps a level with its number', () => {
+  expect(split('He slew a Lv. 5 Goblin. Then a Lvl. 9 one.')).toEqual(['He slew a Lv. 5 Goblin.', 'Then a Lvl. 9 one.']);
+});
+
 describe('Japanese', () => {
   it('ends a sentence at its own marks, with no space after them', () => {
     expect(split('家は静かだった。時計が鳴る！誰だろう？朝だ。', 'ja')).toEqual(['家は静かだった。', '時計が鳴る！', '誰だろう？', '朝だ。']);

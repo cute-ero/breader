@@ -161,6 +161,19 @@ test('the field starts with how “-san” is said now, and only another way is 
   expect(await kept(page)).toEqual({});
 });
 
+test('a Chinese book’s names are spelled for the voice, never on the page, and the reader’s own way wins', async ({ page }) => {
+  const opening = '<p>Zhang Qin lost 5 HP, and so did Shi Yan.</p><p>Xiu and Shi Yan left. She lost 250.</p>';
+  await listen(page, { opening });
+  await expect.poll(() => said(page)).toContain('Jahng Chin lost 5 HP, and so did Sher Yen.');
+  await expect(page.locator('.fv-flow')).toContainText('Zhang Qin lost 5 HP, and so did Shi Yan.');
+
+  await tap(page, 'Shi', 'did Shi Yan');
+  await asksAbout(page, 'Shi');
+  await field(page).fill('shee');
+  await press(page, 'Save');
+  await expect.poll(() => said(page)).toContain('so did shee Yen.');
+});
+
 test('in a French book, “-san” starts without its hyphen, and saved as it is keeps nothing', async ({ page }) => {
   await listen(page, { lang: 'fr' });
   await tap(page, '-san', 'Ayanokoji-san');

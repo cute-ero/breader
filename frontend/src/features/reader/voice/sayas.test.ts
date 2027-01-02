@@ -27,6 +27,28 @@ async function saying(words: Record<string, string>, lang: Lang = 'en') {
 beforeEach(() => { saved = {}; });
 afterEach(() => { vi.unstubAllGlobals(); });
 
+describe('a Chinese book’s names', () => {
+  it('are spelled in an English book told to be one, and no other', async () => {
+    const { respell } = await listOf({});
+    expect(respell('Shi Yan bowed.', 'en', [], true)).toEqual({ said: 'Sher Yen bowed.', swaps: [] });
+    expect(respell('Shi Yan bowed.', 'en').said).toBe('Shi Yan bowed.');
+    expect(respell('Shi Yan bowed.', 'fr', [], true).said).toBe('Shi Yan bowed.');
+  });
+
+  it('are said the reader’s way first, then by the book’s own reading', async () => {
+    const { respell } = await listOf({ shi: 'shee' });
+    expect(respell('Shi Yan bowed.', 'en', [], true)).toEqual({ said: 'shee Yen bowed.', swaps: [{ start: 0, end: 3, len: 4 }] });
+    expect(respell('Shi Yan bowed.', 'en', [{ start: 4, end: 7, say: 'yann' }], true).said).toBe('shee yann bowed.');
+    expect(respell('so Yan bowed.', 'en', [{ start: 0, end: 3, say: 'then ' }], true).said).toBe('then Yen bowed.');
+  });
+
+  it('are kept in small letters when the reader types one, so it’s said as typed', async () => {
+    const { ownWay } = await listOf({});
+    expect(ownWay('Zhang', 'en')).toBe('zhang');
+    expect(ownWay('Zhang', 'fr')).toBe('Zhang');
+  });
+});
+
 describe('respell', () => {
   it('changes a word on its own, never part of a longer one', async () => {
     const say = await saying({ ann: 'an', 'mr darcy': 'mister darcy' });

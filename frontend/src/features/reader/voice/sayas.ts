@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { chineseIn, withChineseSaid } from '@breader/shared/chinese-names';
 import { ENDING, HONORIFICS } from '@breader/shared/honorifics';
 import { endedSaid, withNamesSaid } from '@breader/shared/japanese-names';
 import { SAY_AS } from '@breader/shared/limits';
@@ -118,7 +119,7 @@ const ENDS_NAME = new RegExp(`^${ENDING}(?!\\p{L})`, 'iu');
  */
 export function ownWay(typed: string, lang: Lang): string {
   const say = typed.replace(/^[-\u2010\u2011\s]+/, '');
-  if (lang === 'en' && withNamesSaid(say) !== say) return say.toLowerCase();
+  if (lang === 'en' && withNamesSaid(withChineseSaid(say)) !== say) return say.toLowerCase();
   return say;
 }
 
@@ -157,15 +158,19 @@ function namesBefore(text: string, own: Reading[]): Reading[] {
   return out;
 }
 
+const overlaps = (a: Reading, b: Reading) => a.start < b.end && b.start < a.end;
+
 /**
  * The text as a voice of this language should say it, and where the reader changed it. `readings` are
  * the book's own, over its words: they take as long to say as the word they stand over, and the
- * reader's win.
+ * reader's win. So do the names of a Chinese book in English (`chinese`, chineseBook.ts).
  */
-export function respell(text: string, lang: Lang, readings: Reading[] = []): { said: string; swaps: Swap[] } {
+export function respell(text: string, lang: Lang, readings: Reading[] = [], chinese = false): { said: string; swaps: Swap[] } {
   let own = asked(text, lang);
   if (lang === 'en') own = [...own, ...namesBefore(text, own)];
-  const rest = readings.filter((r) => !own.some((o) => o.start < r.end && r.start < o.end));
+  const given = [...own, ...readings.filter((r) => !own.some((o) => overlaps(o, r)))];
+  const names = lang === 'en' && chinese ? chineseIn(text, true) : [];
+  const rest = names.filter((name) => !given.some((g) => overlaps(g, name)));
   const swaps = own.map(({ start, end, say }) => ({ start, end, len: say.length }));
-  return { said: saidAs(text, [...own, ...rest]), swaps };
+  return { said: saidAs(text, [...given, ...rest]), swaps };
 }
