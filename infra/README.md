@@ -782,6 +782,7 @@ The laptop picks the image up within 5 minutes. For those
 minutes the servers can run different versions, and Azure for longer. So a migration only ever adds: a new
 table, or a nullable column. Removals ship in a later release, once no running version reads them.
 `/health` shows each server's `release` (the commit).
+One that changes rows for the new code to read goes out a release after that code, or the older server reads them first (0061).
 
 **Status.** The status page at `https://breader.example/admin` has it all on one page. From
 a terminal:
